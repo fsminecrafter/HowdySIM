@@ -2,7 +2,7 @@
 
 [![The trailer: a bank bursting into bricks, a gunfight in the street, a hotel coming down, a town on fire at night and a tornado over a farm](docs/pictures/trailer.webp)](https://github.com/fsminecrafter/HowdySIM/raw/main/docs/trailer.mp4)
 
-*Click it to download the [whole trailer with sound](https://github.com/fsminecrafter/HowdySIM/raw/main/docs/trailer.mp4) (10 MB, a little over a minute). All of it was filmed in the game. The song is Schubert's "Ave Maria" from 1825, and that recording was made in code too.*
+*Click it to download the [whole trailer with sound](https://github.com/fsminecrafter/HowdySIM/raw/main/docs/trailer.mp4) (10 MB, a little over a minute). All of it was filmed in the game. The song is Schubert's "Ave Maria" from 1825, and that recording was made in code too. Voice by [elevenlabs.io](https://elevenlabs.io) (an AI voice).*
 
 HowdySim is a simulation of the American West that begins in April 1886, seen from above at a slight angle. You step off a train with $25, some bread and a knife. What happens after that is up to you and to the few hundred people who already live there.
 
