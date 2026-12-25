@@ -25,7 +25,7 @@ public sealed partial class App
         foreach (var raw in lines)
         {
             var a = raw.Split('#')[0].Split(' ', StringSplitOptions.RemoveEmptyEntries); if (a.Length == 0) continue; var t0 = sw.ElapsedMilliseconds;
-            try { if (!Joint(a)) Command(a); } catch (Exception e) { Console.WriteLine($"! {raw}: {e}"); } Console.WriteLine($"{raw}  [{sw.ElapsedMilliseconds - t0} ms]"); if (_quit) break;
+            try { if (!Joint(a) && !Film(a)) Command(a); } catch (Exception e) { Console.WriteLine($"! {raw}: {e}"); } Console.WriteLine($"{raw}  [{sw.ElapsedMilliseconds - t0} ms]"); if (_quit) break;
         }
         R?.Settle(); Dev.Device.WaitIdle(); Environment.Exit(0);
     }

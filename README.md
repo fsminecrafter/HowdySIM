@@ -1,8 +1,12 @@
 # HowdySim
 
-![Fort Webb at eight in the evening: a cobbled crossing under electric street lamps, with the domed town hall, a brick hotel and a wagon on its way home](docs/pictures/city-electric-night.jpg)
+[![The trailer: a bank bursting into bricks, a gunfight in the street, a hotel coming down, a town on fire at night and a tornado over a farm](docs/pictures/trailer.webp)](docs/trailer.mp4)
+
+*Click it for the [whole trailer with sound](docs/trailer.mp4), a little over a minute. All of it was filmed in the game. The song is Schubert's "Ave Maria" from 1825, and that recording was made in code too.*
 
 HowdySim is a simulation of the American West that begins in April 1886, seen from above at a slight angle. You step off a train with $25, some bread and a knife. What happens after that is up to you and to the few hundred people who already live there.
+
+![Fort Webb at eight in the evening: a cobbled crossing under electric street lamps, with the domed town hall, a brick hotel and a wagon on its way home](docs/pictures/city-electric-night.jpg)
 
 - **Everything is made by somebody.** When a new world has been laid out, nothing more appears from nowhere. A house is planks, nails, glass, stone and hours of work. The planks were a tree, and somebody felled it, squared it, sawed it and carted it into town. What cannot be made here comes by rail and is paid for.
 - **People live their own lives.** They have a trade, a home, a purse, a character and a memory of you. They marry, fall ill, gossip, change jobs and go hungry.
