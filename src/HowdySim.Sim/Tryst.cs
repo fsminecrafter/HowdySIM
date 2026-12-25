@@ -7,7 +7,7 @@ namespace HowdySim.Sim;
 public sealed class Meeting
 {
     public int Id, Who, With, Place = -1; public float X, Y; public double At, Since = -1, Met = -1, Seen = -1; // when they got there, when the two came together, and when the player was last beside them
-    public string Spot = "", About = "", State = "agreed", Why = ""; public bool Told, Called; // agreed, going, waiting, together, done, missed (the player did not come), failed (they did not), off
+    public string Spot = "", About = "", State = "agreed", Why = ""; public bool Told, Called, Quiet; // agreed, going, waiting, together, done, missed (the player did not come), failed (they did not), off
     [JsonIgnore] public bool Open => State is "agreed" or "going" or "waiting" or "together";
 }
 
@@ -22,7 +22,7 @@ public sealed partial class World
 
     public Meeting MeetingWith(Person q) { foreach (var m in Meetings) if (m.Who == q.Id && m.With == You && m.Open) return m; return null; }
     /// <summary>What a player has agreed to and is still to come, the next one first.</summary>
-    public List<Meeting> MyMeetings() => Meetings.Where(m => m.With == You && m.Open).OrderBy(m => m.At).ToList();
+    public List<Meeting> MyMeetings() => Meetings.Where(m => m.With == You && m.Open && !m.Quiet).OrderBy(m => m.At).ToList();
     Meeting Bespoken(Person p) { foreach (var m in Meetings) if (m.Who == p.Id && m.State is "going" or "waiting" or "together") return m; return null; }
 
     /// <summary>In words: tonight at 8:00 PM.</summary>
@@ -80,7 +80,7 @@ public sealed partial class World
         foreach (var m in Meetings)
         {
             if (!m.Open) continue; var q = P(m.Who); var me = P(m.With); var seat = SeatOf(m.With); if (me is not { Alive: true } || seat == null) { m.State = "off"; continue; } using var _ = As(seat); if (seat.Left || me.Out) { if (Time > m.At + 60) m.State = "off"; continue; }
-            if (!m.Told && m.At - Time < 120) { m.Told = true; Toast($"You are to meet {q?.First} at {m.Spot}, {WhenIs(m.At)}."); }
+            if (!m.Told && !m.Quiet && m.At - Time < 120) { m.Told = true; Toast($"You are to meet {q?.First} at {m.Spot}, {WhenIs(m.At)}."); }
             var there = m.Place >= 0 && me.In == m.Place || me.In < 0 && Vector2.Distance(me.Pos, new(m.X, m.Y)) < (m.Place >= 0 ? 6 : 12);
             if (q is not { Alive: true } || q.Gone) { if (Time > m.At + 60) { m.State = "failed"; m.Why = "dead"; Toast(there ? $"You wait for {q?.First}, but nobody comes." : $"{q?.First} never came to {m.Spot}."); } continue; }
             if (WithMe(q)) { m.State = "done"; continue; } var came = m.Place >= 0 && q.In == m.Place || q.In < 0 && Vector2.Distance(q.Pos, new(m.X, m.Y)) < 4 && !(q.Plan.Count > 0 && q.Plan[0].K == Step.GoIn);
@@ -105,7 +105,7 @@ public sealed partial class World
     /// <summary>The two have found each other.</summary>
     void Greet(Meeting m, Person q, Person me)
     {
-        var late = Time - Math.Max(m.At, m.Since); m.State = "together"; m.Met = m.Seen = Time; var r = q.With(m.With); r.Trust = Math.Min(1, r.Trust + 0.06f); r.Like = Math.Min(1, r.Like + (late > 60 ? 0.02f : 0.05f)); q.Company = Math.Min(1, q.Company + 0.3f); q.Fun = Math.Min(1, q.Fun + 0.2f); me.Company = Math.Min(1, me.Company + 0.3f);
+        var late = Time - Math.Max(m.At, m.Since); m.State = "together"; m.Quiet = false; m.Met = m.Seen = Time; var r = q.With(m.With); r.Trust = Math.Min(1, r.Trust + 0.06f); r.Like = Math.Min(1, r.Like + (late > 60 ? 0.02f : 0.05f)); q.Company = Math.Min(1, q.Company + 0.3f); q.Fun = Math.Min(1, q.Fun + 0.2f); me.Company = Math.Min(1, me.Company + 0.3f);
         Recollect(q, Dent.Kept, $"agreed to meet @ at {m.Spot}, and came", 0.25f); Me.Journal.Add($"{Cal.Date(Day)}: met {q.Name} at {m.Spot}, as agreed."); if (AtTheirPost(m, q) || Conv?.With == q.Id) return;
         q.Path = null; Do(q, $"meeting {me.First}", new PlanStep(Step.Back) { A = me.Id, Dur = 6, Text = late > 60 ? R.Pick(new[] { "There you are. I had nearly given you up.", "You took your time. I was about to go." }) : R.Pick(new[] { "There you are! I'm glad you came.", "You came. Good.", "Right on time. Sit down, sit down." }) });
     }
@@ -121,13 +121,13 @@ public sealed partial class World
     {
         if (Bespoken(p) is not { } m || !AtLiberty(p) || p.Food < 0.08f || P(m.With) is not { } me) return false; if (m.Place >= 0 && p.Job == m.Place && B(m.Place) is { Biz.Closed: false } own && SlotOf(p) is { } s && OnShift(p, own, s)) return false;
         var b = B(m.Place); var inside = b is { Ruined: false } && (b.Biz == null || p.Home == b.Id || OpenNow(b)); var doing = m.State == "going" ? $"off to meet {me.First}" : m.State == "waiting" ? $"waiting for {me.First}" : $"meeting {me.First}";
-        if (m.State == "together" && me.In == p.In && me.Level == p.Level && Vector2.Distance(me.Pos, p.Pos) < 30) Do(p, doing, new PlanStep(Step.Back) { A = me.Id, Dur = 8 }); else if (inside) Do(p, doing, In(b.Id, Spot.Seat), Wait(12, Pose.Sit)); else Do(p, doing, Go(new(m.X, m.Y)), Wait(12, Pose.Lean)); p.NextThink = Time; return true;
+        if (m.State == "together" && me.In == p.In && me.Level == p.Level && Vector2.Distance(me.Pos, p.Pos) < 30) Do(p, doing, new PlanStep(Step.Back) { A = me.Id, Dur = 8 }); else { List<PlanStep> way = m.State == "going" && Vector2.Distance(p.Pos, new(m.X, m.Y)) > 900 ? Packed(p, Afoot(p.Pos, new(m.X, m.Y))) : []; if (inside) Do(p, doing, [.. way, In(b.Id, Spot.Seat), Wait(12, Pose.Sit)]); else Do(p, doing, [.. way, Go(new(m.X, m.Y)), Wait(12, Pose.Lean)]); } p.NextThink = Time; return true;
     }
 
     /// <summary>What a narrator has to know of it.</summary>
     string Agreed(Person q)
     {
-        var s = ""; foreach (var m in Meetings) if (m.Who == q.Id && m.With == You)
+        var s = Bargain(q); foreach (var m in Meetings) if (m.Who == q.Id && m.With == You)
         {
             var what = m.About.Length > 0 ? $" It is about this: {m.About}." : "";
             if (m.State == "together") s += $"You are meeting them right now at {m.Spot}, as the two of you agreed.{what}{(m.Met - m.At > 45 ? $" They kept you waiting for {(int)(m.Met - Math.Max(m.At, m.Since))} minutes." : "")} You came for this, so you have time for them.\n";

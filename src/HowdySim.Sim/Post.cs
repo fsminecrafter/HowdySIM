@@ -3,7 +3,7 @@ using System.Text.Json.Serialization;
 
 namespace HowdySim.Sim;
 
-public enum Mailed : byte { Kin, Notice, Player, Reply, Cable }
+public enum Mailed : byte { Kin, Notice, Player, Reply, Cable, Word }
 
 /// <summary>A letter. It lies in an office, or in a bag on a train, on a wagon or over somebody's shoulder, and what is in it is really in it.</summary>
 public sealed class Letter
@@ -69,7 +69,7 @@ public sealed partial class World
     {
         Lie(l, office); if (office.Town != l.ToTown) return; l.There = true;
         if (l.Kind == Mailed.Notice) { Mail.Remove(l); foreach (var w in Warrants) if (w.Who == l.About && w.Mask == l.Mask && !w.Posted.Contains(l.ToTown)) { w.Posted.Add(l.ToTown); if (Ours(w.Who)) using (As(w.Who)) Toast($"The mail has brought a notice about {(w.Mask ? "the masked stranger" : "you")} to {T(l.ToTown)?.Name}."); } return; }
-        Tidings(l);
+        if (l.Kind != Mailed.Word) Tidings(l); // those are thought over first
     }
     void Tidings(Letter l) { if (Ours(l.To) && P(l.To) is { Alive: true } me && NearestTown(me.X, me.Y, out var d)?.Id == l.ToTown && d < 500) using (As(l.To)) Toast(l.Kind == Mailed.Cable ? $"A boy from the depot has been looking for you: there is a telegram." : $"There is a letter for you at {NameOf(B(l.At))}."); }
     int Bags(Func<Letter, bool> which, Action<Letter> then) { var n = 0; foreach (var l in Mail.ToList()) if (which(l)) { then(l); n++; } return n; }
@@ -102,7 +102,7 @@ public sealed partial class World
     public long BagPay(Town a, Town b) => 60 + (long)(Vector2.Distance(new(a.CX, a.CY), new(b.CX, b.CY)) / 14);
     void HourPost(int hour)
     {
-        _awaited.Clear(); for (var i = Mail.Count - 1; i >= 0; i--)
+        HourWord(); _awaited.Clear(); for (var i = Mail.Count - 1; i >= 0; i--)
         {
             var l = Mail[i];
             // a bag whose carrier is dead, or whose wagon is gone, is brought in by whoever finds it, a day later
@@ -142,7 +142,7 @@ public sealed partial class World
     /// <summary>Somebody reads what they were sent. It warms them, or frightens them, and they may write back there and then.</summary>
     void Read(Person p, Letter l)
     {
-        Mail.Remove(l); p.Money += l.Cents; var gift = l.Cents; l.Cents = 0; p.Company = Math.Min(1, p.Company + 0.2f); if (P(l.From) is not { } from) { p.Fun = Math.Min(1, p.Fun + 0.2f); return; } var r = p.With(from.Id);
+        if (l.Kind == Mailed.Word) { ReadWord(p, l); return; } Mail.Remove(l); p.Money += l.Cents; var gift = l.Cents; l.Cents = 0; p.Company = Math.Min(1, p.Company + 0.2f); if (P(l.From) is not { } from) { p.Fun = Math.Min(1, p.Fun + 0.2f); return; } var r = p.With(from.Id);
         if (l.Tone == 3) { r.Like = Math.Max(-1, r.Like - 0.25f); r.Fear = Math.Min(1, r.Fear + 0.3f * (1.2f - p.Brave)); } else { r.Like = Math.Min(1, r.Like + (l.Tone == 2 ? 0.07f : 0.05f) + (gift > 0 ? Math.Min(0.15f, gift / 8000f) : 0)); if (l.Tone == 2 && r.Like > 0.35f) r.Love = Math.Min(1, r.Love + 0.03f); p.Fun = Math.Min(1, p.Fun + 0.12f); }
         if (from.IsPlayer) using (As(from)) Recollect(p, l.Tone == 3 ? Dent.Threat : gift > 0 ? Dent.Gift : Dent.Talk, l.Tone == 3 ? "had a threatening letter from @" : gift > 0 ? $"had a letter from @ with {Goods.Money(gift)} in it" : "had a letter from @", l.Tone == 3 ? -0.3f : gift > 0 ? 0.2f : 0.06f);
         if (l.Kind != Mailed.Reply && from.Alive && p.Money > 20 && R.Chance(from.IsPlayer ? 0.85f : 0.35f)) { var back = l.FromTown; Send(p, from.Id, from.IsPlayer ? back : from.Town, Mailed.Reply, Penned(p, from, 0, l.Tone, gift)); }
@@ -182,7 +182,7 @@ public sealed partial class World
     /// <summary>Hands the player what has come for them. The letters are kept, to be read again.</summary>
     public string CollectMail()
     {
-        if (Counter() is not { } o) return "You are not at the post office."; var l = Letters(o); if (l.Count == 0) return "There is nothing for you."; long sum = 0; foreach (var q in l) { Mail.Remove(q); sum += q.Cents; Player.Money += q.Cents; q.Cents = 0; Me.Letters.Insert(0, $"{Cal.Date(q.Day)}, {T(q.FromTown)?.Name ?? "back East"}\n{q.Text}"); }
+        if (Counter() is not { } o) return "You are not at the post office."; var l = Letters(o); if (l.Count == 0) return "There is nothing for you."; long sum = 0; foreach (var q in l) { Mail.Remove(q); sum += q.Cents; Player.Money += q.Cents; q.Cents = 0; if (q.Kind == Mailed.Word) HeardFrom(q); Me.Letters.Insert(0, $"{Cal.Date(q.Day)}, {T(q.FromTown)?.Name ?? "back East"}\n{q.Text}"); }
         while (Me.Letters.Count > 24) Me.Letters.RemoveAt(Me.Letters.Count - 1); if (sum > 0) Toast($"There was {Goods.Money(sum)} in {(l.Count == 1 ? "it" : "them")}."); return null;
     }
     /// <summary>The player writes to somebody. The tone is what counts for them: 0 friendly, 1 with news, 2 warmly, 3 with a threat.</summary>

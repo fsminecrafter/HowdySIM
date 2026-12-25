@@ -192,7 +192,7 @@ More about all of this, including houses, farms, mines, the bank, sleeping and f
 
 The game is complete without it: everybody talks from built-in lines. If you sign in, Claude can write what people say, the newspapers and the stories of the land, and suggest some of what happens. It can only act through tools, and the game's rules decide what is allowed.
 
-It also makes talk lead to something: ask somebody to meet you at the saloon tonight, and if they agree, they will be there.
+It also makes talk lead to something: ask somebody to meet you at the saloon tonight, and if they agree, they will be there. Or put the word out by letter that you are looking for people to rob a bank with, and see who answers.
 
 **Nothing is sent until there is a sign-in.** One thing to know: "Let Claude write" is ticked by default, so if an Anthropic API key or an `ant` profile is already set up on your computer, the game uses it from the start. Untick it in Settings if you do not want that.
 

@@ -125,7 +125,7 @@ public sealed partial class World
     }
     void EndRaid(Raid j)
     {
-        Me.Raid = null; if (B(j.B) is { Biz: not null } b) Account(j, b); foreach (var h in j.Folk) if (P(h.Id) is { Alive: true } q && !h.Off && q.Surrender <= 1.2f && q.Surrender > 0) { q.Surrender = 0; q.NextThink = Time + R.F(1, 6); } if (j.Took > 0) { Me.Robberies++; Me.Journal.Add($"{Cal.Date(Day)}: {Goods.Money(j.Took)} out of {NameOf(B(j.B))}."); }
+        Me.Raid = null; if (B(j.B) is { Biz: not null } b) Account(j, b); if (Player.Alive && Player.JailUntil <= Time) ShareOut(j.Took); foreach (var h in j.Folk) if (P(h.Id) is { Alive: true } q && !h.Off && q.Surrender <= 1.2f && q.Surrender > 0) { q.Surrender = 0; q.NextThink = Time + R.F(1, 6); } if (j.Took > 0) { Me.Robberies++; Me.Journal.Add($"{Cal.Date(Day)}: {Goods.Money(j.Took)} out of {NameOf(B(j.B))}."); }
     }
 
     /// <summary>What the player does inside a bank that is being robbed is known to those inside, and to nobody else until one of them gets out.</summary>

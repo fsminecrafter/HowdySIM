@@ -16,7 +16,7 @@ public sealed partial class World
     bool CrewOf(int who, Person p) => (_seats.Count == 1 ? _s : SeatOf(who) ?? _s).Me.Crew.Contains(p.Id);
     public bool WithMe(Person p) => Me.Crew.Contains(p.Id);
     public List<Person> Company() { var l = new List<Person>(); foreach (var id in Me.Crew) if (P(id) is { Alive: true } p) l.Add(p); return l; }
-    public void TakeAlong(Person p) { if (!Me.Crew.Contains(p.Id)) Me.Crew.Add(p.Id); Me.Bids.RemoveAll(b => b.Who == p.Id); }
+    public void TakeAlong(Person p) { if (!Me.Crew.Contains(p.Id)) Me.Crew.Add(p.Id); Me.Bids.RemoveAll(b => b.Who == p.Id); SignOn(p); }
     public void PartWith(Person p) { Me.Crew.Remove(p.Id); if (Me.Bids.Find(b => b.Who == p.Id) is { } b) { Settle(p, b); Me.Bids.Remove(b); } p.NextThink = Time; }
     public Bidding BidOf(Person p) { var b = Me.Bids.Find(q => q.Who == p.Id); if (b == null) { b = new Bidding { Who = p.Id, Since = Time }; if (Courier == null) Me.Bids.Add(b); } return b; }
     static void Now(Bidding b, Cue what, double time) { b.What = what; b.At = -1; b.Since = b.Quiet = time; b.Begun = false; }
@@ -34,7 +34,7 @@ public sealed partial class World
     {
         if (what is not (Cue.Attack or Cue.Rob) || at == null) return what == Cue.AttackAll && p.Brave < 0.22f && !Mine(p) ? "I didn't sign on to be shot at." : null; if (at.IsPlayer || at == p) return "Very funny."; if (at.Age(Day) < 16) return "That's a child. No."; if (WithMe(at)) return "We ride together. No.";
         if (p.Spouse == at.Id || p.Mother == at.Id || p.Father == at.Id || at.Mother == p.Id || at.Father == p.Id) return "That's my own family you're pointing at."; if (p.LikeOf(at.Id) > 0.45f) return $"{at.First} is a friend of mine. I won't."; var bond = p.With(You).Like + (Mine(p) ? 0.35f : 0);
-        if (IsLaw(at) && bond < 0.6f && !MeansHarm(at)) return "That's the law. I'm not hanging for you."; if (what == Cue.Rob) return p.Honest > 0.62f && !Mine(p) || p.Honest > 0.85f ? "I'm no thief." : p.Brave < 0.3f ? "What if they shoot?" : null;
+        if (Partner(p) is { } pa && (!IsLaw(at) || pa.Faith > 0.5f || MeansHarm(at))) return null; /* they signed on for this */ if (IsLaw(at) && bond < 0.6f && !MeansHarm(at)) return "That's the law. I'm not hanging for you."; if (what == Cue.Rob) return p.Honest > 0.62f && !Mine(p) || p.Honest > 0.85f ? "I'm no thief." : p.Brave < 0.3f ? "What if they shoot?" : null;
         if (p.Brave < 0.25f && bond < 0.7f) return "I'm no fighter."; return !MeansHarm(at) && p.Honest > 0.6f && p.Kind > 0.5f && !Mine(p) ? "They've done nothing. I won't do murder." : null;
     }
     /// <summary>Tells somebody in the player's company what to do. Returns false if they will not.</summary>
@@ -97,7 +97,7 @@ public sealed partial class World
     {
         foreach (var p in Company())
         {
-            var r = p.With(You); p.Food = Math.Max(p.Food, 0.4f); r.Like = Math.Min(1, r.Like + 0.02f); r.Trust = Math.Min(1, r.Trust + 0.02f); if (p.Gang >= 0 && p.Gang == Player.Gang || r.Like > 0.6f) continue;
+            var r = p.With(You); p.Food = Math.Max(p.Food, 0.4f); r.Like = Math.Min(1, r.Like + 0.02f); r.Trust = Math.Min(1, r.Trust + 0.02f); if (p.Gang >= 0 && p.Gang == Player.Gang || r.Like > 0.6f && Partner(p) == null) continue; if (Partner(p) is { } k) { Wavers(p, k); continue; } // they live off their share
             if (Player.Money >= 150) { Player.Money -= 150; p.Money += 150; } else { PartWith(p); Toast($"{p.First} wants paying, and you can't. They've gone their own way."); }
         }
         Me.Crew.RemoveAll(id => P(id) is not { Alive: true }); Me.Bids.RemoveAll(b => !Me.Crew.Contains(b.Who)); DayOutfit();

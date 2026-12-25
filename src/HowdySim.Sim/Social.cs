@@ -127,6 +127,8 @@ public interface INarrator
     /// <summary>Returns true if it will supply the words, by calling <see cref="World.Finish"/> later. <paramref name="plain"/> is what the rules would have said.</summary>
     bool Talk(World w, Talk c, Topic t, string said, Reply plain);
     void Paper(World w, Paper p, Town t);
+    /// <summary>Somebody has written to a player. The letter says all it has to already; it may be put better while it is on its way.</summary>
+    void Letter(World w, Person from, Letter l, string why) { }
     /// <summary>Two people have started talking near the player. Returns true if it will put the words over their heads.</summary>
     bool Banter(World w, Person a, Person b, WorldEvent news);
     void Pump(World w);

@@ -214,6 +214,8 @@ public sealed partial class Hands
     public Ask<string> CollectMail() => Go(W.CollectMail);
     public Ask<string> WriteTo([Any] int id, [Of(0, 3)] int tone, [Of(0, 50000)] long cents) => Go(() => W.WriteTo(id, tone, cents), [id, tone, cents]);
     public Ask<string> CableTo([Any] int town, [Of(0, 2)] int what, [Of(0, 1 << 24)] int arg, [Of(0, 50000)] long cents) => Go(() => W.CableTo(town, what, arg, cents), [town, what, arg, cents]);
+    public Ask<string> PutWord([Of(0, 400)] string text) => Go(() => W.PutWord(text), [text]);
+    public Ask<string> CallTo([Any] int feeler, [Any] int who, [Of(0, 400)] string text) => Go(() => W.CallTo(feeler, who, text), [feeler, who, text]);
     public Ask<string> TakeBag([Any] int town) => Go(() => W.TakeBag(town), [town]);
     public Ask<string> HandInBag() => Go(W.HandInBag);
     /// <summary>The host looks at the board itself, and only gives what hangs there.</summary>

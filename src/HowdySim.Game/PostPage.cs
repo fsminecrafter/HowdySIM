@@ -14,7 +14,7 @@ public sealed partial class App
     void PostPage()
     {
         var b = W.B(_pageId); if (b == null || !W.IsPost(b) || W.Player.In != b.Id) { Page = Leaf.None; return; } var t = W.T(b.Town); if (!Ink.Open("post", 900, 760, "United States Mail")) Page = Leaf.None; Ink.Centre($"{t.Name}, at {W.NameOf(b)}. {(W.OnWire(t) ? "Letters, parcels and telegrams." : "Letters and parcels. The nearest telegraph is in " + (W.HubOf(t)?.Name ?? "another country") + ".")}", Ink.Italic, 17, Ink.Faded); Ink.Gap(4);
-        var mine = W.Letters(b).Count; Ink.Tabs([mine > 0 ? $"Your mail ({mine})" : "Your mail", "Write a letter", "Telegraph", "Coaches and the mail bag"], ref _postTab); Ink.Gap(6); switch (_postTab) { case 0: MailLeaf(b, mine); break; case 1: PenLeaf(b); break; case 2: WireLeaf(b, t); break; default: RoadLeaf(b, t); break; } Ink.Close();
+        var mine = W.Letters(b).Count; Ink.Tabs([mine > 0 ? $"Your mail ({mine})" : "Your mail", "Write a letter", "Find partners", "Telegraph", "Coaches"], ref _postTab); Ink.Gap(6); switch (_postTab) { case 0: MailLeaf(b, mine); break; case 1: PenLeaf(b); break; case 2: WordLeaf(b, t); break; case 3: WireLeaf(b, t); break; default: RoadLeaf(b, t); break; } Ink.Close();
     }
     void MailLeaf(Building b, int mine)
     {
@@ -31,6 +31,31 @@ public sealed partial class App
     {
         var l = W.Friends(); if (l.Count == 0) { Ink.Say("You know nobody to write to yet. Talk to people first, and remember their names.", Ink.Italic, 18, Ink.Faded); return; } if (!l.Exists(q => q.Id == _penTo)) _penTo = l[0].Id; Ink.Label("To whom"); Faces("friends", l, ref _penTo, -1, 260); Ink.Gap(6); var q = W.P(_penTo); Ink.Label("How it is meant"); for (var i = 0; i < 4; i++) { if (i > 0) Ink.Beside(8); if (Ink.Button(Tones[i].name, 170, true, _tone == i, Tones[i].tip, 16)) _tone = i; } Ink.Say(Tones[_tone].tip, Ink.Italic, 16, Ink.Faded); Ink.Gap(4);
         Ink.Label("Money in the envelope"); Sum(ref _penCents, W.Player.Money - World.Postage); Ink.Say(_penCents > 0 ? "A coach can be robbed, and then it is gone." : "Nothing but the letter.", Ink.Italic, 16, Ink.Faded); Ink.Rule(); var c = World.Postage + _penCents; if (Ink.Button($"Post it to {q.First}, {Goods.Money(c)}", 330, W.Player.Money >= c, true)) Try(W.By.WriteTo(_penTo, _tone, _penCents), () => _penCents = 0);
+    }
+    readonly ImInputString _wantLine = new(300), _placeLine = new(300); int _wordPick, _wordOf = -1, _wordSeen = -1; bool _wordNew;
+    static readonly string[] Wishes = ["I need people that will rob banks with me and be loyal.", "Looking for people who can shoot and keep their mouths shut.", "Work for steady hands. Good money, no questions."];
+    static string HowFar(Taker k) => k.State switch { "sent" => "has not answered", "silent" => "no answer", "offered" => k.Told ? "an answer is here" : "has not answered", "read" => "waits for a place", "asked" => "your letter is on its way", "coming" => k.Letter >= 0 ? "has not answered yet" : "will be there", "late" => k.Letter >= 0 ? "has not answered yet" : "could not make it", "joined" => "rides with you", _ => "went their own way" };
+    /// <summary>Putting the word out for people who do not ask questions, and telling those who answer where to come.</summary>
+    void WordLeaf(Building b, Town t)
+    {
+        var all = W.MyFeelers(); var f = all.Find(q => q.Id == _wordOf) ?? all.FirstOrDefault(); if (f != null && f.Id != _wordSeen) { _wordSeen = f.Id; _wordPick = 0; _wordNew = false; } if (f == null || _wordNew)
+        {
+            Ink.Say("The clerk knows who asks for letters without a name on them. For a dollar he passes yours on, and forgets who wrote it.", Ink.Italic, 18, Ink.Faded); Ink.Gap(6); Ink.Label("What are you looking for?"); var go = Ink.Field("want", _wantLine, -1, "Write it in your own words", enter: true); Ink.Gap(4); foreach (var s in Wishes) if (Ink.Row(s, "", true, size: 16)) _wantLine.SetValue(s.AsSpan()); Ink.Rule();
+            if (Ink.Button($"Send word, about {Goods.Money(W.WordPrice(b))}", 260, !_wantLine.IsEmpty, true) || go && !_wantLine.IsEmpty) Try(W.By.PutWord(_wantLine.ToString()), () => { _wantLine.Clear(); _wordNew = false; _wordOf = -1; }); if (f != null) { Ink.Beside(10); if (Ink.Button("Back", 110)) _wordNew = false; } return;
+        }
+        Ink.Say($"\"{f.Text}\"", Ink.Hand, 23); var mine = W.Letters(b).Count; if (mine > 0) { if (Ink.Button(mine == 1 ? "Take your letter" : $"Take your {mine} letters", 220, true, true)) { Try(W.By.CollectMail()); _letter = 0; } }
+        var heard = f.Takers.Where(k => k.Wrote.Length > 0).ToList(); var open = f.Takers.Count(k => k.State is "sent" or "offered"); if (heard.Count == 0) { Ink.Gap(6); Ink.Say(mine > 0 ? "Somebody has answered." : open > 0 ? $"{f.Takers.Count} letters went out on {Cal.Weekday(f.Day)}. Answers take a day or so, and longer from another town. They come to {W.T(f.Town)?.Name}." : "Nobody wants any part of it. Try again in other words, or in another town.", Ink.Body, 18); Ink.Gap(8); if (Ink.Button("Write something else", 220, W.Day - f.Day >= 2, size: 16)) _wordNew = true; return; }
+        Ink.Label($"Who has answered{(open > 0 ? $", and {open} may still" : "")}"); Ink.Pane("takers", -1, 330, () =>
+        {
+            foreach (var k in heard) if (W.P(k.Who) is { } q) { var i = f.Takers.IndexOf(k); var can = k.State is "read" || k.State == "late" && k.Letter < 0; var on = can && (_wordPick >> i & 1) != 0; if (Ink.Row($"{(on ? "To " : "")}{q.Name}, {q.Age(W.Day)}, {Specs.TradeName(q.Calling)}", HowFar(k), can, on, size: 18, tip: can ? on ? "Do not write to them" : "Write to them" : null)) _wordPick ^= 1 << i; Ink.Say(k.State is "read" ? k.Wrote : k.Last, Ink.Hand, 22, Ink.Black); Ink.Gap(8); }
+        });
+        var some = heard.Where(k => k.State is "read" || k.State == "late" && k.Letter < 0).ToList(); if (some.Count > 0)
+        {
+            Ink.Label("Where should they come?"); Ink.Field("place", _placeLine, -1, "Nice, let's meet at ..."); foreach (var x in W.Buildings.Where(x => x.Town == t.Id && x.Done && x.Kind is BKind.Saloon or BKind.Hotel && x.Biz is { Closed: false } && x.Town == t.Id).Take(3).Select((x, i) => (x, i))) { if (x.i > 0) Ink.Beside(8); if (Ink.Button(x.x.Biz.Name, 250, true, size: 15)) _placeLine.SetValue($"Nice, let's meet at {x.x.Biz.Name} in {t.Name} tomorrow at 8 pm.".AsSpan()); }
+            var (at, when, no) = _placeLine.IsEmpty ? (null, 0, "Name a house and a town, and a day and an hour if you like.") : W.PlaceIn(_placeLine.ToString(), t.Id); Ink.Say(no ?? $"{W.NameOf(at)} in {W.T(at.Town)?.Name}, {W.WhenIs(when)}.", Ink.Italic, 17, no == null ? Ink.Green : Ink.Faded); var pick = _wordPick == 0 ? 0 : some.Count(k => (_wordPick >> f.Takers.IndexOf(k) & 1) != 0);
+            if (Ink.Button(pick == 0 ? "Choose who to write to" : $"Write to {(pick == 1 ? "them" : pick == 2 ? "both" : $"all {pick}")}, {Goods.Money(pick * World.Postage)}", 260, no == null && pick > 0, true)) Try(W.By.CallTo(f.Id, _wordPick, _placeLine.ToString()), () => { _wordPick = 0; _placeLine.Clear(); }); Ink.Beside(10);
+        }
+        if (Ink.Button("Put out new word", 200, W.Day - f.Day >= 2, size: 16)) _wordNew = true;
     }
     void WireLeaf(Building b, Town t)
     {

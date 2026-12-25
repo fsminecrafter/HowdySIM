@@ -126,6 +126,8 @@ People do things when asked, if they like you enough: go upstairs and come back,
 
 **Meet me tonight.** With Claude writing, you can ask somebody to meet you: "Should we meet at this bar here tonight?" If they agree, the place and the hour go into your journal under People and onto the map, and at that hour they really walk there and wait for you. Come, and they trust you more. Leave them sitting, and they remember that too. They can refuse, or offer another hour: they may be at work, the place may be shut, or they may not like you. Something can also keep them, such as a cell or a bullet.
 
+**People for the dirty work.** At the post office, under "Find partners", write what you need: "I need people that will rob banks with me and be loyal." For a dollar the clerk passes it on. After a day or so some of them write back: who they are, whether they have a gun and a horse, and what share they want. Choose who you like and write where to come: "Nice, let's meet at Vogel's bar in Triston City tomorrow at 8." They answer, walk there and wait. Shake hands on it and they ride with you, rob when told, and get their share after a bank. Read the letters well: not everybody is as loyal as they say, and a false partner may run off with the money or go to the sheriff. This works without Claude; with it, the letters are in their own words.
+
 **Shopkeepers know their shelves.** Ask what they have, what it costs or whether they would buy something, and the answer is what is really there. This works without Claude as well.
 
 ## Houses
