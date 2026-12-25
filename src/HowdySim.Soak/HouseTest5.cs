@@ -1,0 +1,46 @@
+using System.Numerics;
+using HowdySim.Sim;
+
+static partial class HouseTest
+{
+    /// <summary>A house of one's own from bare boards: every kind of piece made, sat on, slept in, filled, moved, taken apart, smashed and saved.</summary>
+    static void Own()
+    {
+        var w = World.Create(1899, "Cole", "Harlan", false); var p = w.Player; w.Live = false; void Run(int n, Func<bool> until = null) { for (var i = 0; i < n && until?.Invoke() != true; i++) { p.Food = p.Rest = p.Warm = 1; p.Health = 100; w.Tick(); w.Fx.Clear(); } }
+        int Off(World x) { var off = 0; var sum = x.TotalGoods(); for (var g = 0; g < Goods.N; g++) if (sum[g] != x.Ledger.Expected(g)) { off++; Console.WriteLine($"    {Goods.Name((G)g)}: {sum[g]} there, {x.Ledger.Expected(g)} in the books"); } if (x.TotalMoney() != x.Ledger.ExpectedMoney) off++; return off; }
+        void Give(G g, int n) => w.ImportGood(p.Inv, g, n); w.Ledger.MoneyIn += 100000000; p.Money += 100000000;
+        foreach (var kind in new[] { BKind.House, BKind.TallHouse, BKind.Shack, BKind.Mansion })
+        {
+            var t = w.Towns[0]; Building b = null; for (var r = 10; r < 160 && b == null; r += 3) for (var a = 0; a < 24 && b == null; a++) { int x = (int)(t.CX + MathF.Cos(a * 0.262f) * r), y = (int)(t.CY + MathF.Sin(a * 0.262f) * r); if (w.Stake(kind, x, y, a & 3) == null) b = w.Buildings[^1]; } if (b == null) { Ok(false, $"{kind}: no plot found"); continue; }
+            var pr = w.Projects[^1]; foreach (var q in b.Spec.Cost) { w.ImportGood(b.Stock, q.Good, q.N); } for (var i = 0; i < 400000 && !pr.Done; i++) w.BuildWork(pr, 5, null); if (!pr.Done) { Ok(false, $"{kind}: never finished"); continue; }
+            var pl = w.PlanOf(b); var bare = pl.Items.Count(f => f.Kind != Furn.Stairs && f.V >= 0); Ok(bare == 0 && b.Own is { Count: 0 }, $"{kind}: {bare} pieces in it when it is finished"); Run(30);
+            void Stand(int level, float u, float v) { var best = new Vector2(b.DoorU, 1); var bd = 99f; pl = w.PlanOf(b); for (var i = 1; i < b.W * 2; i++) for (var j = 1; j < b.D * 2; j++) { var q = new Vector2(i / 2f + 0.25f, j / 2f + 0.25f); var d = Vector2.Distance(q, new(u, v)); if (d < bd && !pl.Blocked(level, q.X, q.Y)) { bd = d; best = q; } } var at = b.ToWorld(best.X, best.Y); p.X = p.LastX = at.X; p.Y = p.LastY = at.Y; p.In = b.Id; p.Level = level; w.Vel = default; }
+            Stand(0, b.W / 2f, b.D / 2f); Ok(w.Options().Any(o => o.Act == Act.Furnish), $"{kind}: E offers to furnish it"); Ok(w.FitUp(b, World.Crafts[3], pl.Snap(World.Crafts[3], 0, 2, 2, 0))?.StartsWith("You still need") == true, $"{kind}: no bed out of nothing");
+            foreach (var c in World.Crafts) foreach (var q in c.Cost) Give(q.Good, q.N * 2); var made = 0; var refused = new List<string>(); var rng = new Rng(77);
+            foreach (var c in World.Crafts)
+            {
+                var done = false; string why = null; for (var k = 0; k < 160 && !done; k++) { var lv = rng.I(b.Spec.Levels); pl = w.PlanOf(b); var f = pl.Snap(c, rng.I(4), rng.F(0.5f, b.W - 0.5f), rng.F(0.5f, b.D - 0.5f), lv); if ((why = pl.Try(f)) != null) continue; Stand(lv, f.U, f.V); if ((why = w.FitUp(b, c, f)) != null) continue; Run((int)(c.Minutes * 10) + 20, () => w.Busy == null); done = w.Busy == null && w.PlanOf(b).Items.Contains(f); if (!done) why = "was not there afterwards"; }
+                if (done) made++; else refused.Add($"{c.Name} ({why})");
+            }
+            pl = w.PlanOf(b); Ok(made >= (kind == BKind.Shack ? 12 : World.Crafts.Length - 6), $"{kind}: {made} of {World.Crafts.Length} kinds made{(refused.Count > 0 && kind != BKind.Shack ? "; no room for " + string.Join(", ", refused) : "")}");
+            var bad = 0; for (var lv = 0; lv < pl.Levels; lv++) { var on = pl.Reach(lv); foreach (var s in pl.Spots) if (s.Level == lv && s.V >= 0 && s.Kind is Spot.Bed or Spot.Seat or Spot.Work && !pl.Near(on, s) && !(s.Kind == Spot.Bed && pl.Spots.Any(o => o != s && o.Kind == Spot.Bed && o.Level == lv && Vector2.Distance(new(s.U, s.V), new(o.U, o.V)) < 0.9f && pl.Near(on, o)))) { bad++; Console.WriteLine($"    cut off: {s.Kind} at {s.U:0.00} {s.V:0.00} on {lv}"); } if (pl.Ways(lv).Count(n => n == 0) is > 0 and var shut) { bad += shut; Console.WriteLine($"    {shut} beds walled in on {lv}"); } if (bad > 0) Draw(pl, lv); } Ok(bad == 0, $"{kind}: {bad} beds or chairs that cannot be got at"); var beds = pl.Spots.Count(s => s.Kind == Spot.Bed); Console.WriteLine($"    {b.Own.Count} pieces, {beds} places to sleep");
+            // cupboards
+            var bins = Enumerable.Range(0, pl.Items.Count).Where(i => pl.Items[i].Kind is Furn.Trunk or Furn.Wardrobe or Furn.Cabinet or Furn.Dresser or Furn.Shelf or Furn.Crate).ToList(); if (bins.Count >= 2)
+            {
+                bool Opened(int i) { var f = pl.Items[i]; Stand(f.Level, f.U, f.V); w.Rummaging = new(b.Id, i); return true; } int In(int i, G g) => w.Inside(b, i).goods.Where(x => x.good == g).Sum(x => x.n); Give(G.Whiskey, 9); Opened(bins[0]); w.PutAway_(G.Whiskey, 5); Opened(bins[1]); w.PutAway_(G.Whiskey, 4); Ok(In(bins[0], G.Whiskey) == 5 && In(bins[1], G.Whiskey) == 4, $"{kind}: five bottles in one cupboard, four in the other ({In(bins[0], G.Whiskey)}, {In(bins[1], G.Whiskey)})");
+                Opened(bins[0]); var got = w.TakeOut(G.Whiskey, 9); Ok(got == 5 && In(bins[0], G.Whiskey) == 0 && In(bins[1], G.Whiskey) == 4, $"{kind}: {got} taken out again, the other cupboard untouched"); Give(G.Brick, 400); Opened(bins[1]); var put = w.PutAway_(G.Brick, 400); Ok(put > 0 && put < 400 && w.LoadOf(b, bins[1]) <= World.Holds(pl.Items[bins[1]].Kind) + 0.01f, $"{kind}: a {World.FurnName(pl.Items[bins[1]].Kind)} takes {put} bricks and is full"); w.TakeOut(G.Brick, 400);
+                var total = Goods.All.Sum(g => Enumerable.Range(0, pl.Items.Count).Sum(i => Math.Min(1, 0) + (Array.IndexOf(new[] { g.Id }, G.Whiskey) >= 0 ? In(i, G.Whiskey) : 0))); Ok(total == b.Stock[(int)G.Whiskey], $"{kind}: {total} bottles in all the cupboards, {b.Stock[(int)G.Whiskey]} in the house");
+                // moving a full cupboard, saving, loading
+                var from = pl.Items[bins[1]]; var c0 = World.Crafts.First(c => c.Kind == from.Kind); string no = "nowhere to go"; FurnItem to = null; var without = w.Without(b, bins[1]); for (var k = 0; k < 600 && no != null; k++) { to = without.Snap(c0, rng.I(4), rng.F(0.5f, b.W - 0.5f), rng.F(0.5f, b.D - 0.5f), from.Level); if (Vector2.Distance(new(to.U, to.V), new(from.U, from.V)) < 0.6f || without.Try(to) != null) continue; Stand(from.Level, (from.U + to.U) / 2, (from.V + to.V) / 2); no = w.Shift(b, bins[1], to); }
+                if (no == null) { pl = w.PlanOf(b); var now = pl.Items.IndexOf(to); Ok(now >= 0 && In(now, G.Whiskey) == 4, $"{kind}: moved with the bottles still in it"); var w2 = World.Unpack(w.Pack()); var b2 = w2.Buildings[b.Id]; Ok(b2.Own.Count == b.Own.Count && w2.PlanOf(b2).Items.SequenceEqual(pl.Items) && w2.Inside(b2, now).goods.Any(x => x.good == G.Whiskey && x.n == 4), $"{kind}: the same after saving and loading"); } else Console.WriteLine($"    could not move the {from.Kind}: {no}");
+            }
+            // taken apart, smashed
+            var count = b.Own.Count; pl = w.PlanOf(b); var tb = pl.Items.FindIndex(f => f.Kind == Furn.Table); if (tb >= 0) { Stand(pl.Items[tb].Level, pl.Items[tb].U, pl.Items[tb].V); var planks = b.Stock[(int)G.Plank]; var no = w.TakeApart(b, tb); Ok(no == null && b.Own.Count == count - 1 && b.Stock[(int)G.Plank] > planks, $"{kind}: a table taken apart, {b.Stock[(int)G.Plank] - planks} planks saved{(no != null ? " (" + no + ")" : "")}"); }
+            pl = w.PlanOf(b); var g2 = b.ToWorld(b.W / 2f, b.D / 2f); p.X = p.LastX = g2.X + 40; p.In = -1; p.Level = 0; w.Explode(new(g2.X, g2.Y, b.Z + 0.6f), b.Id, 0, 1.2f, -1); Run(40); if (!b.Ruined) { Ok(b.Harm?.Fit == null || b.Harm.Fit.Length == w.PlanOf(b).Items.Count, $"{kind}: a stick of dynamite, {b.Harm?.Fit?.Count(x => x <= 0) ?? 0} pieces broken"); if (b.Harm?.Fit is { } fit && w.MayFit(b)) { var i = Enumerable.Range(0, fit.Length).FirstOrDefault(k => fit[k] <= 0 && w.Movable(b, k), -1); if (i >= 0) { var f = w.PlanOf(b).Items[i]; Stand(f.Level, f.U, f.V); var no = w.TakeApart(b, i); Ok(no == null && b.Harm.Fit.Length == w.PlanOf(b).Items.Count, $"{kind}: the bits cleared away{(no != null ? " (" + no + ")" : "")}"); } } }
+            for (var i = 0; i < Goods.N; i++) if (p.Inv[i] > 0) w.ExportGood(p.Inv, (G)i, p.Inv[i]);
+        }
+        // a house that was bought furnished
+        var h = w.Buildings.First(x => x.Kind == BKind.House && x.Owner > 0 && x.Folk.Count > 0 && x.Done && !x.Ruined); var before = w.PlanOf(h).Items.ToList(); h.Owner = 0; { var i = before.FindIndex(f => f.Kind == Furn.Chair); var at = h.ToWorld(h.W / 2f, h.D / 2f); p.X = at.X; p.Y = at.Y; p.In = h.Id; p.Level = 0; var no = w.TakeApart(h, i); for (var k = 0; k < 200 && no != null && no.EndsWith("is using it."); k++) { Run(20); p.X = at.X; p.Y = at.Y; p.In = h.Id; p.Level = 0; no = w.TakeApart(h, i); } Ok(no == null && w.PlanOf(h).Items.SequenceEqual(before.Where((_, k) => k != i)), $"a furnished house stays as it was but for the chair{(no != null ? " (" + no + ")" : "")}"); }
+        p.In = -1; Run(600); var o = Off(w); Ok(o == 0, $"{o} faults in the books");
+    }
+}

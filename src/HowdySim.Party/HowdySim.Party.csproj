@@ -1,0 +1,10 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup><RootNamespace>HowdySim.Party</RootNamespace></PropertyGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="HowdySim.Soak" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\HowdySim.Sim\HowdySim.Sim.csproj" />
+    <ProjectReference Include="..\HowdySim.Net\HowdySim.Net.csproj" />
+  </ItemGroup>
+</Project>

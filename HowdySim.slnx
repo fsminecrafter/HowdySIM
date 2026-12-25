@@ -1,0 +1,11 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/HowdySim.Game/HowdySim.Game.csproj" />
+    <Project Path="src/HowdySim.Narrator/HowdySim.Narrator.csproj" />
+    <Project Path="src/HowdySim.Net/HowdySim.Net.csproj" />
+    <Project Path="src/HowdySim.Party/HowdySim.Party.csproj" />
+    <Project Path="src/HowdySim.Server/HowdySim.Server.csproj" />
+    <Project Path="src/HowdySim.Sim/HowdySim.Sim.csproj" />
+    <Project Path="src/HowdySim.Soak/HowdySim.Soak.csproj" />
+  </Folder>
+</Solution>

@@ -1,0 +1,33 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <AssemblyName>HowdySim</AssemblyName>
+    <RootNamespace>HowdySim.Game</RootNamespace>
+    <TieredCompilationQuickJit>false</TieredCompilationQuickJit>
+    <TieredPGO>false</TieredPGO>
+    <ServerGarbageCollection>false</ServerGarbageCollection>
+    <ConcurrentGarbageCollection>true</ConcurrentGarbageCollection>
+    <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Ahwoo.Brutal.Core" Version="2026.10.4" />
+    <PackageReference Include="Ahwoo.Brutal.Memory" Version="2026.10.2" />
+    <PackageReference Include="Ahwoo.Brutal.Numerics" Version="2026.10.2" />
+    <PackageReference Include="Ahwoo.Brutal.Strings" Version="2026.10.2" />
+    <PackageReference Include="Ahwoo.Brutal.Vulkan" Version="2026.10.3" />
+    <PackageReference Include="Ahwoo.Brutal.Vulkan.Abstractions" Version="2026.10.3" />
+    <PackageReference Include="Ahwoo.Brutal.Vulkan.Vma" Version="2026.10.3" />
+    <PackageReference Include="Ahwoo.Brutal.Glfw" Version="2026.10.5" />
+    <PackageReference Include="Ahwoo.Brutal.ShaderC" Version="2026.10.3" />
+    <PackageReference Include="Ahwoo.Brutal.ImGui" Version="2026.10.3" />
+    <PackageReference Include="Ahwoo.Brutal.ImGui.Backends" Version="2026.10.3" />
+    <PackageReference Include="Ahwoo.Brutal.OpenAl" Version="2026.10.3" />
+    <PackageReference Include="Ahwoo.Brutal.Stb" Version="2026.10.3" />
+    <ProjectReference Include="../HowdySim.Sim/HowdySim.Sim.csproj" />
+    <ProjectReference Include="../HowdySim.Narrator/HowdySim.Narrator.csproj" />
+    <ProjectReference Include="../HowdySim.Party/HowdySim.Party.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <None Include="Assets/**" CopyToOutputDirectory="PreserveNewest" LinkBase="Assets" />
+  </ItemGroup>
+</Project>

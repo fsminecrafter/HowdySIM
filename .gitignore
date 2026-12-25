@@ -1,0 +1,16 @@
+# what the build makes
+bin/
+obj/
+.vs/
+*.user
+
+# saves, settings and crash reports never belong in here
+*.howdy
+settings.json
+crash/
+
+# older screenshots (88 MB) that no text uses; add one with: git add -f
+docs/pictures/*.png
+!docs/pictures/found-a-town.png
+!docs/pictures/gunsmith-catalogue.png
+!docs/pictures/territory-map.png

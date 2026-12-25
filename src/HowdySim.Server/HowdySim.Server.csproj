@@ -1,0 +1,10 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup><OutputType>Exe</OutputType><AssemblyName>HowdySim Server</AssemblyName><RootNamespace>HowdySim.Server</RootNamespace><ServerGarbageCollection>false</ServerGarbageCollection><SatelliteResourceLanguages>en</SatelliteResourceLanguages></PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\HowdySim.Party\HowdySim.Party.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <!-- the engine's licence wants its notice beside every copy -->
+    <None Include="../HowdySim.Game/Assets/NOTICE.txt" Link="NOTICE.txt" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+</Project>

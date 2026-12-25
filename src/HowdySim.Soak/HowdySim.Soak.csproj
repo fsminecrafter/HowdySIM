@@ -1,0 +1,9 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup><OutputType>Exe</OutputType><RootNamespace>HowdySim.Soak</RootNamespace></PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../HowdySim.Net/HowdySim.Net.csproj" />
+    <ProjectReference Include="../HowdySim.Sim/HowdySim.Sim.csproj" />
+    <ProjectReference Include="../HowdySim.Party/HowdySim.Party.csproj" />
+    <ProjectReference Include="../HowdySim.Narrator/HowdySim.Narrator.csproj" />
+  </ItemGroup>
+</Project>
