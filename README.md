@@ -200,7 +200,22 @@ The models, the amounts and the sign-in steps are described in [The world in det
 
 The game saves once a day and when you leave, and you can keep a moment yourself from the menu. Everything is in `%LOCALAPPDATA%\HowdySim`: `saves`, `territories` (lands kept as templates), `notes`, `crash` and `settings.json`. Set the environment variable `HOWDYSIM_HOME` to use another folder. After a crash the game writes a report and tries to rescue the world into a save of its own, without touching the others.
 
-Settings cover full screen, vertical sync, shadows, sharpness (50 to 150 %), size of print, the maps, Fahrenheit, steering and sound.
+You can have two copies of the game open at once. The second one says "HowdySim (2)" in its title, keeps its own autosave and counts as a player of its own, so it can join the world of the first.
+
+Settings cover full screen, vertical sync, shadows, reflections, raytracing, sharpness (50 to 150 %), size of print, the maps, Fahrenheit, steering and sound.
+
+### Raytracing
+
+![A lit saloon front in the evening: the railing, the posts and a horse throw soft shadows across the pavement, away from the lamps](docs/pictures/lamplight-raytraced.jpg)
+
+Raytracing is off at first. Switch it on under Settings, Picture. It has four parts, and each has its own tick:
+
+- **Lamps cast shadows.** People, horses, fences and table legs throw shadows away from every lamp, and walls keep the light in.
+- **Soft shadows from sun and moon.** They are sharp at the foot of a post and blur farther away.
+- **Sharper reflections.** Puddles and rivers mirror things that are hidden from view as well.
+- **Light that bounces.** Lit walls and ground give some of their light and colour to what is near them.
+
+It needs a graphics card that can trace rays, such as an RTX 2060 or newer. If yours can't, Settings says so. On an RTX 2060 at 1600 x 1000, a lamp-lit street in a large town took about 5 ms a picture with all four parts, against 2.6 ms without.
 
 ## Performance
 
@@ -208,13 +223,15 @@ Larger lands take longer to lay out and need more memory. These are the figures 
 
 | Side | To lay out | Memory |
 | --- | --- | --- |
-| 2 km | 5 s | 700 MB |
-| 8 km (default) | 8 s | 900 MB |
-| 16 km | 10 s | 1 GB |
-| 64 km | 18 s | 1.5 GB |
-| 200 km | 30 s | 2.1 GB |
+| 2 km | 5 s | 550 MB |
+| 8 km (default) | 8 s | 700 MB |
+| 16 km | 10 s | 750 MB |
+| 64 km | 18 s | 1 GB |
+| 200 km | 30 s | 1.2 GB |
 
-From 100 km on, the land keeps a fast processor busy. If the picture is slow, lower the sharpness or turn off shadows in Settings.
+The game needs a little more while you play, and about 100 MB more with raytracing on.
+
+From 100 km on, the land keeps a fast processor busy. If the picture is slow, lower the sharpness or turn off raytracing or shadows in Settings.
 
 ## For programmers
 

@@ -109,7 +109,7 @@ public sealed partial class Figures
             if (NightK > 0.2f) _r.Light(Vector3.Transform(new(8, 0, 2), lm), 17, new Vector3(1, 0.9f, 0.65f) * 2.4f * NightK);
         }
         var (tm, tp) = On(11.6f); if (v.Sees(tp, 8)) { _r.Put(_m.Tender, tm, White, 0, 0.98f); Trucks(tm, 1.5f); }
-        for (var c = 0; c < t.Cars; c++) { var (cm, cp) = On(20.2f + c * 11.9f); if (!v.Sees(cp, 10)) continue; var coach = c < 2; _r.Put(coach ? _m.Coach : _m.Boxcar, cm, coach ? Models.Tint(0x7A3226) : Models.Tint(c % 2 == 0 ? 0x8A4A32 : 0x6A5A46), NightK, 0.97f - c * 0.01f); Trucks(cm, 4.0f); if (coach && NightK > 0.2f) _r.Light(cp + new Vector3(0, 0, 2.4f), 8, new Vector3(1, 0.7f, 0.36f) * NightK); }
+        for (var c = 0; c < t.Cars; c++) { var (cm, cp) = On(20.2f + c * 11.9f); if (!v.Sees(cp, 10)) continue; var coach = c < 2; _r.Put(coach ? _m.Coach : _m.Boxcar, cm, coach ? Models.Tint(0x7A3226) : Models.Tint(c % 2 == 0 ? 0x8A4A32 : 0x6A5A46), NightK, 0.97f - c * 0.01f); Trucks(cm, 4.0f); if (coach && NightK > 0.2f) _r.Light(cp + new Vector3(0, 0, 2.4f), 8, new Vector3(1, 0.7f, 0.36f) * NightK, -1); }
         void Trucks(Matrix4x4 m, float x) { foreach (var q in new[] { -x - 0.6f, -x + 0.6f, x - 0.6f, x + 0.6f }) foreach (var y in new[] { -0.82f, 0.82f }) _r.Put(_m.CarWheel, Sc(0.42f, 1, 0.42f) * Tr(q, y, 0.70f) * m, White, 0, 0.97f); }
     }
 }

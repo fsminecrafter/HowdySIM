@@ -17,7 +17,7 @@ public unsafe class GpuBuffer
     public VkBuffer Handle;
     public VmaAllocation Alloc;
     public byte* Mapped;
-    public int Size; public bool Gone;
+    public int Size; public bool Gone; internal string What;
 }
 
 public class GpuImage
@@ -27,7 +27,7 @@ public class GpuImage
     public VmaAllocation Alloc;
     public VkFormat Format;
     public int Width, Height;
-    public VkSampleCountFlags Samples; public bool Gone;
+    public VkSampleCountFlags Samples; public bool Gone; internal string What; internal long Bytes;
 }
 
 /// <summary>
@@ -37,7 +37,8 @@ public class GpuImage
 public unsafe class Gpu : IDisposable
 {
     public const int FramesInFlight = 2;
-    const int RingSize = 48 * 1024 * 1024;
+    /// <summary>What a picture may hand over to begin with. It grows as soon as one needs more.</summary>
+    const int RingSize = 2 * 1024 * 1024;
 
     public GlfwWindow Window;
     public Instance Instance;
@@ -47,6 +48,12 @@ public unsafe class Gpu : IDisposable
     public int QueueFamily;
     public VmaAllocator Vma;
     public string AdapterName;
+    /// <summary>Whether the card reads pictures in its own small format.</summary>
+    public bool Packs;
+    /// <summary>Whether the card can follow rays, and if not, why.</summary>
+    public bool CanTrace; public string NoTrace = "";
+    /// <summary>What a buffer of corners has to allow for rays to find the triangles in it.</summary>
+    public VkBufferUsageFlags ForRays => CanTrace ? VkBufferUsageFlags.ShaderDeviceAddressBit | VkBufferUsageFlags.AccelerationStructureBuildInputReadOnlyBitKHR : VkBufferUsageFlags.None;
 
     VkSurfaceKHR _surface;
     VkSwapchainKHR _swapchain;
@@ -65,7 +72,7 @@ public unsafe class Gpu : IDisposable
         public VkFence Fence;
         public VkSemaphore Acquired;
         public GpuBuffer Ring;
-        public int RingHead;
+        public int RingHead, RingMost, RingQuiet;
         public List<Action> Garbage = new();
     }
 
@@ -80,8 +87,6 @@ public unsafe class Gpu : IDisposable
     public const int Marks = 6; public readonly double[] CardMs = new double[Marks]; VkQueryPool _clock; readonly bool[] _timed = new bool[FramesInFlight]; double _tickMs; int _marked;
     /// <summary>Notes the moment on the card's own clock. Call it in the same order in every picture.</summary>
     public void Stamp(CommandBuffer cmd) { if (_marked < Marks) cmd.WriteTimestamp(VkPipelineStageFlags.BottomOfPipeBit, _clock, FrameIndex * Marks + _marked++); }
-    Compiler _compiler;
-    CompileOptions _compilerOptions;
 
     public Gpu(GlfwWindow window, bool validation)
     {
@@ -130,7 +135,11 @@ public unsafe class Gpu : IDisposable
         VulkanHelpers.AddSwapchainExtensions(devExt);
         VulkanHelpers.AddMandatoryIfSupportedDeviceExtensions(devExt, Physical);
         var prio = 1f;
-        var f13 = new VkPhysicalDeviceVulkan13Features { DynamicRendering = true };
+        var f13 = new VkPhysicalDeviceVulkan13Features { DynamicRendering = true }; var able = Physical.GetFeatures(); Packs = able.TextureCompressionBC; var use = new VkPhysicalDeviceFeatures { TextureCompressionBC = able.TextureCompressionBC };
+        var rq = new VkPhysicalDeviceRayQueryFeaturesKHR(); var tr = new VkPhysicalDeviceAccelerationStructureFeaturesKHR { Next = &rq }; var ad = new VkPhysicalDeviceBufferDeviceAddressFeatures { Next = &tr }; string[] rayExt = ["VK_KHR_acceleration_structure", "VK_KHR_ray_query", "VK_KHR_deferred_host_operations"];
+        if (Environment.GetEnvironmentVariable("HOWDYSIM_RAYS") == "off") NoTrace = "Switched off from outside."; else if (!rayExt.All(Physical.SupportsExtension)) NoTrace = "This graphics card or its driver cannot follow rays.";
+        else { var f2 = new VkPhysicalDeviceFeatures2 { Next = &ad }; Physical.GetFeatures2(ref f2); CanTrace = rq.RayQuery && tr.AccelerationStructure && ad.BufferDeviceAddress; if (!CanTrace) NoTrace = "The driver of this graphics card does not offer it."; }
+        if (CanTrace) { rq = new() { RayQuery = true }; tr = new() { AccelerationStructure = true, Next = &rq }; ad = new() { BufferDeviceAddress = true, Next = &tr }; f13.Next = &ad; f13.ShaderDemoteToHelperInvocation = true; devExt.UnionWith(rayExt); }
         // While something else keeps the card busy, a game's pictures should not have to queue behind it. The driver may say no; then it is an ordinary queue.
         var asked = Environment.GetEnvironmentVariable("HOWDYSIM_PRIORITY"); const string Prior = "VK_KHR_global_priority"; var can = asked != "off" && Physical.SupportsExtension(Prior);
         foreach (var level in can ? new VkQueueGlobalPriority?[] { VkQueueGlobalPriority.High, null } : [null])
@@ -138,7 +147,7 @@ public unsafe class Gpu : IDisposable
             var gp = new VkDeviceQueueGlobalPriorityCreateInfo { GlobalPriority = level ?? VkQueueGlobalPriority.Medium }; var ext = new HashSet<string>(devExt); if (level != null) ext.Add(Prior);
             try
             {
-                Device = Physical.CreateDevice(new DeviceEx.CreateInfo { Extensions = ext, QueueCreateInfos = [new VkDeviceQueueCreateInfo { QueueFamilyIndex = QueueFamily, QueueCount = 1, QueuePriorities = &prio, Next = level != null ? &gp : null }], Next = &f13 }); if (Device is null || (nint)Device.VkHandle == 0) throw new InvalidOperationException("the driver gave no device"); Priority = level?.ToString() ?? "ordinary"; break;
+                Device = Physical.CreateDevice(new DeviceEx.CreateInfo { Features = &use, Extensions = ext, QueueCreateInfos = [new VkDeviceQueueCreateInfo { QueueFamilyIndex = QueueFamily, QueueCount = 1, QueuePriorities = &prio, Next = level != null ? &gp : null }], Next = &f13 }); if (Device is null || (nint)Device.VkHandle == 0) throw new InvalidOperationException("the driver gave no device"); Priority = level?.ToString() ?? "ordinary"; break;
             }
             catch (Exception e) when (level != null) { Priority = "refused: " + e.Message; }
         }
@@ -146,7 +155,8 @@ public unsafe class Gpu : IDisposable
         Queue = Device.GetQueue(QueueFamily, 0);
         Vma = Device.CreateVmaAllocator(new VmaAllocatorCreateInfo
         {
-            Instance = Instance, PhysicalDevice = Physical, Device = Device, VulkanApiVersion = (uint)VulkanHelpers.Api.VERSION_1_3,
+            Instance = Instance, PhysicalDevice = Physical, Device = Device, VulkanApiVersion = (uint)VulkanHelpers.Api.VERSION_1_3, Flags = CanTrace ? VmaAllocatorCreateFlags.BufferDeviceAddressBit : VmaAllocatorCreateFlags.None,
+            PreferredLargeHeapBlockSize = (ByteSize)(32 << 20), // set aside in smaller helpings, less of which lies idle
         });
 
         _immPool = Device.CreateCommandPool(new VkCommandPoolCreateInfo { QueueFamilyIndex = QueueFamily, Flags = VkCommandPoolCreateFlags.ResetCommandBufferBit }, null);
@@ -159,11 +169,8 @@ public unsafe class Gpu : IDisposable
             f.Cmd = Device.AllocateCommandBuffer(new VkCommandBufferAllocateInfo { CommandPool = f.Pool, Level = VkCommandBufferLevel.Primary });
             f.Fence = Device.CreateFence(VkFenceCreateFlags.SignaledBit, null);
             f.Acquired = Device.CreateSemaphore(new VkSemaphoreCreateInfo(), null);
-            f.Ring = CreateBuffer(RingSize, VkBufferUsageFlags.VertexBufferBit | VkBufferUsageFlags.IndexBufferBit | VkBufferUsageFlags.UniformBufferBit | VkBufferUsageFlags.StorageBufferBit | VkBufferUsageFlags.TransferSrcBit, true);
+            f.Ring = NewRing(RingSize);
         }
-
-        _compiler = ShaderC.CreateCompiler();
-        _compilerOptions = ShaderC.CreateCompilerOptions();
         CreateSwapchain();
     }
 
@@ -309,11 +316,11 @@ public unsafe class Gpu : IDisposable
             new VmaAllocationCreateInfo
             {
                 Usage = VmaMemoryUsage.Auto,
-                Flags = hostVisible ? VmaAllocationCreateFlags.HostAccessRandomBit | VmaAllocationCreateFlags.MappedBit : VmaAllocationCreateFlags.None,
+                Flags = !hostVisible ? VmaAllocationCreateFlags.None : VmaAllocationCreateFlags.HostAccessRandomBit | VmaAllocationCreateFlags.MappedBit | (size >= 1 << 20 ? VmaAllocationCreateFlags.DedicatedMemoryBit : VmaAllocationCreateFlags.None), // a big one goes back to Windows as soon as it is done with
             },
             out b.Handle, out b.Alloc, out var info);
         if (hostVisible) b.Mapped = (byte*)(void*)info.PMappedData;
-        return b;
+        b.What = !hostVisible ? "models" : size >= 4 << 20 && usage != VkBufferUsageFlags.TransferSrcBit ? "hand-over" : "on the way"; Tally.Count(b.What, size); return b;
     }
 
     public GpuBuffer CreateStatic<T>(ReadOnlySpan<T> data, VkBufferUsageFlags usage) where T : unmanaged
@@ -361,7 +368,18 @@ public unsafe class Gpu : IDisposable
 
     /// <summary>Does something once the card is done with everything it has been given so far.</summary>
     public void Later(Action a) => Frames[FrameIndex].Garbage.Add(() => Frames[FrameIndex].Garbage.Add(a));
-    public void DestroyNow(GpuBuffer b) { b.Gone = true; Vma.DestroyBuffer(b.Handle, b.Alloc); }
+    public void DestroyNow(GpuBuffer b) { b.Gone = true; Tally.Count(b.What, -b.Size); Vma.DestroyBuffer(b.Handle, b.Alloc); }
+
+    public string KindOf(int i) { var m = Physical.GetMemoryProperties(); return $"{m.MemoryTypes[i].PropertyFlags}"; }
+
+    GpuBuffer NewRing(int size) { var b = CreateBuffer(size, VkBufferUsageFlags.VertexBufferBit | VkBufferUsageFlags.IndexBufferBit | VkBufferUsageFlags.UniformBufferBit | VkBufferUsageFlags.StorageBufferBit | VkBufferUsageFlags.TransferSrcBit | ForRays, true); Tally.Count(b.What, -size); b.What = "hand-over"; Tally.Count(b.What, size); return b; }
+    /// <summary>Makes sure this picture can hand over so many bytes. Only before anything has been: the card is done with this buffer by then, so another can take its place. True if it did.</summary>
+    public bool Reserve(int bytes)
+    {
+        var f = Current; f.RingMost = Math.Max(f.RingMost, bytes); int Fit(int n) => (int)Math.Min(int.MaxValue & ~0xFFFFF, ((long)n * 3 / 2 >> 20) + 1 << 20); int want;
+        if (bytes > f.Ring.Size) want = Fit(bytes); else if (++f.RingQuiet < 900) return false; else { want = Math.Max(RingSize, Fit(f.RingMost)); f.RingMost = f.RingQuiet = 0; if (want > f.Ring.Size / 2) return false; } // a peak long gone gives its room back
+        if (f.RingHead > 0) throw new InvalidOperationException("The hand-over buffer cannot change in the middle of a picture"); DestroyNow(f.Ring); f.Ring = NewRing(want); return true;
+    }
 
     /// <summary>Sub-allocates from this frame's ring buffer. Data written there lives until the frame completes.</summary>
     public Span<T> RingAlloc<T>(int count, out int offset) where T : unmanaged
@@ -369,7 +387,7 @@ public unsafe class Gpu : IDisposable
         var f = Current;
         var size = count * sizeof(T);
         offset = (f.RingHead + 255) & ~255;
-        if (offset + size > RingSize) throw new InvalidOperationException($"Frame ring buffer exhausted ({size} bytes requested)");
+        if (offset + size > f.Ring.Size) throw new InvalidOperationException($"Frame ring buffer exhausted ({size} bytes requested)");
         f.RingHead = offset + size;
         return new Span<T>(f.Ring.Mapped + offset, count);
     }
@@ -390,12 +408,12 @@ public unsafe class Gpu : IDisposable
             Image = img.Handle, ViewType = VkImageViewType._2D, Format = fmt,
             SubresourceRange = new VkImageSubresourceRange { AspectMask = aspect, LevelCount = 1, LayerCount = 1 },
         }, null);
-        return img;
+        img.What = (usage & VkImageUsageFlags.TransferDstBit) != 0 ? "textures" : (usage & VkImageUsageFlags.DepthStencilAttachmentBit) != 0 && w == h ? "shadow map" : "screen"; img.Bytes = (long)w * h * (fmt switch { VkFormat.R16G16B16A16SFloat => 8, VkFormat.R8UNorm or VkFormat.Bc7UNormBlock => 1, VkFormat.R16UNorm or VkFormat.D16UNorm => 2, _ => 4 }); Tally.Count(img.What, img.Bytes); return img;
     }
 
     public void DestroyImage(GpuImage i)
     {
-        if (i is null) return; i.Gone = true;
+        if (i is null) return; i.Gone = true; Tally.Count(i.What, -i.Bytes);
         Device.DestroyImageView(i.View, null);
         Vma.DestroyImage(i.Handle, i.Alloc);
     }
@@ -476,17 +494,10 @@ public unsafe class Gpu : IDisposable
 
     // ------------------------------------------------------------------ shaders
 
-    public VkShaderModule Compile(string name, string glsl, ShaderKind kind)
-    {
-        var src = System.Text.Encoding.UTF8.GetBytes(glsl);
-        var nm = System.Text.Encoding.UTF8.GetBytes(name + "\0");
-        try
-        {
-            using var spirv = _compiler.Compile(src, kind, nm.AsSpan(0, nm.Length - 1), "main"u8, _compilerOptions);
-            return ShaderModuleExtensions.FromSpirv(Device, new ReadOnlySpan<byte>(spirv.GetBytes(), (int)spirv.GetLength()), null);
-        }
-        catch (Exception e) { throw new InvalidOperationException($"Shader {name} failed to compile:\n{e.Message}", e); }
-    }
+    readonly List<VkShaderModule> _modules = new();
+    public VkShaderModule Compile(string name, string glsl, ShaderKind kind, bool rays = false) { var m = ShaderModuleExtensions.FromSpirv(Device, Plates.Spirv(name, glsl, kind, rays), null); lock (_modules) _modules.Add(m); return m; }
+    /// <summary>Once the pipelines stand, the shaders they were made from are no longer needed.</summary>
+    public void DropModules() { lock (_modules) { foreach (var m in _modules) Device.DestroyShaderModule(m, null); _modules.Clear(); } }
 
     public void Dispose()
     {

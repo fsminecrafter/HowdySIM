@@ -121,5 +121,5 @@ public sealed partial class World
     static byte[] Full(BinaryReader r, int n) { var b = new byte[n]; var o = 0; while (o < n) { var k = r.Read(b, o, n - o); if (k <= 0) throw new InvalidDataException("The save file ends too early."); o += k; } return b; }
 
     /// <summary>Writes beside the old file first, so a crash half-way never costs the previous save.</summary>
-    public static void WriteSave(string path, byte[] data) { Directory.CreateDirectory(Path.GetDirectoryName(path)!); var tmp = path + ".tmp"; File.WriteAllBytes(tmp, data); File.Move(tmp, path, true); }
+    public static void WriteSave(string path, byte[] data) { Directory.CreateDirectory(Path.GetDirectoryName(path)!); var tmp = $"{path}.{Environment.ProcessId}.tmp"; try { File.WriteAllBytes(tmp, data); File.Move(tmp, path, true); } catch { try { File.Delete(tmp); } catch (IOException) { } throw; } }
 }

@@ -28,7 +28,16 @@ public sealed partial class Houses
     {
         if (b.Harm == null) { _hurt.Remove(b.Id); return false; } if (!_hurt.TryGetValue(b.Id, out var h)) _hurt[b.Id] = h = new Hurt(); if (h.Shown == b.Harm.Version || now < h.Next) return false; h.Next = now + 0.09; h.Shown = b.Harm.Version; h.Stamp++; h.Shards.Clear(); h.Was = h.Now ?? (b.Harm.F != null ? new Fabric(b) : null); h.Now = Copy(b); h.WasFit = h.Fit; h.Fit = (float[])b.Harm.Fit?.Clone(); h.WasRazed = h.Razed; h.Razed = b.Ruined; return true;
     }
-    public void Forget() { foreach (var j in _jobs) j.Work.Wait(); _jobs.Clear(); _hurt.Clear(); foreach (var x in _out.Values) _r.Free(x.m); foreach (var x in _in.Values) _r.Free(x.m); _out.Clear(); _in.Clear(); }
+    public void Forget() { foreach (var j in _jobs) j.Work.Wait(); _jobs.Clear(); _hurt.Clear(); foreach (var x in _out.Values) _r.Free(x.m); foreach (var x in _in.Values) _r.Free(x.m); _out.Clear(); _in.Clear(); _outSeen.Clear(); _inSeen.Clear(); }
+
+    /// <summary>When each model was last drawn. One that has not been for a while, and stands far away, gives its memory back and is made again when somebody returns.</summary>
+    readonly Dictionary<int, long> _outSeen = new(), _inSeen = new(); static long Now => Environment.TickCount64; public int Dropped;
+    public void Tidy(World w, Vector2 focus, long idle = 45000)
+    {
+        void Go(Dictionary<int, (Model m, int key)> on, Dictionary<int, long> seen, float far) { foreach (var (id, e) in on) { if (Now - seen.GetValueOrDefault(id) < idle || id < 0) continue; var b = w.B(id); if (b != null && (Vector2.Distance(b.Center, focus) < far || Ordered(b) || HurtOf(id) is { Within: true })) continue; _r.Free(e.m); on.Remove(id); seen.Remove(id); Dropped++; } }
+        Go(_out, _outSeen, 420); Go(_in, _inSeen, 160);
+    }
+    public string Kept => $"{_out.Count} houses and {_in.Count} rooms (dropped {Dropped})";
 
     static Vector3 V(float x, float y, float z) => new(x, y, z);
 
@@ -103,7 +112,7 @@ public sealed partial class Houses
     public int Built;
     public Model Exterior(World w, Building b)
     {
-        var name = SignText(w, b); var hurt = b.Harm != null ? HurtOf(b.Id) : null; var key = Key(w, b, hurt, name);
+        _outSeen[b.Id] = Now; var name = SignText(w, b); var hurt = b.Harm != null ? HurtOf(b.Id) : null; var key = Key(w, b, hurt, name);
         if (_out.TryGetValue(b.Id, out var e) && (e.key == key || e.m != null && Ordered(b))) return e.m; if (e.m != null) _r.Free(e.m);
         Built++; var marks = Outer(w, b, hurt, name); var m = _r.Upload(_m, marks, _txt); _out[b.Id] = (m, key); return m;
     }
@@ -113,7 +122,7 @@ public sealed partial class Houses
     }
     public Model Interior(World w, Building b)
     {
-        var hurt = b.Harm != null ? HurtOf(b.Id) : null; var key = (hurt?.Stamp ?? 0) * 100000 + b.Inner; if (_in.TryGetValue(b.Id, out var e) && (e.key == key || e.m != null && (hurt is { Within: true } || Ordered(b)))) return e.m; if (e.m != null) _r.Free(e.m); Built++; var marks = Inner(w, b, hurt); var m = _r.Upload(_m, marks, _txt); _in[b.Id] = (m, key); return m;
+        _inSeen[b.Id] = Now; var hurt = b.Harm != null ? HurtOf(b.Id) : null; var key = (hurt?.Stamp ?? 0) * 100000 + b.Inner; if (_in.TryGetValue(b.Id, out var e) && (e.key == key || e.m != null && (hurt is { Within: true } || Ordered(b)))) return e.m; if (e.m != null) _r.Free(e.m); Built++; var marks = Inner(w, b, hurt); var m = _r.Upload(_m, marks, _txt); _in[b.Id] = (m, key); return m;
     }
     List<int> Inner(World w, Building b, Hurt hurt) { _w = w; Begin(b); Breaking(b, hurt, true); var marks = new List<int>(); if (Shell.Cave(b.Kind)) Hollow(marks); else Inside(marks); return marks; }
 
@@ -136,7 +145,7 @@ public sealed partial class Houses
         if (_jobs.Count == 0) return; foreach (var j in _jobs) j.Work.Wait(); var all = _jobs.ToArray(); _jobs.Clear();
         foreach (var j in all)
         {
-            var b = j.B; var hurt = HurtOf(b.Id); var on = j.Within ? _in : _out; var key = j.Within ? (hurt?.Stamp ?? 0) * 100000 + b.Inner : Key(w, b, hurt, SignText(w, b)); if (on.TryGetValue(b.Id, out var e) && e.m != null) _r.Free(e.m); on[b.Id] = (_r.Upload(j.By._m, j.Marks, j.By._txt), key); Built++; j.By._m = null; _idle.Push(j.By); then?.Invoke(j);
+            var b = j.B; var hurt = HurtOf(b.Id); var on = j.Within ? _in : _out; var key = j.Within ? (hurt?.Stamp ?? 0) * 100000 + b.Inner : Key(w, b, hurt, SignText(w, b)); if (on.TryGetValue(b.Id, out var e) && e.m != null) _r.Free(e.m); (j.Within ? _inSeen : _outSeen)[b.Id] = Now; on[b.Id] = (_r.Upload(j.By._m, j.Marks, j.By._txt), key); Built++; j.By._m = null; _idle.Push(j.By); then?.Invoke(j);
         }
     }
     static int Key(World w, Building b, Hurt hurt, string name) => HashCode.Combine(Stage(w, b) * 1000 + (hurt?.Stamp ?? 0) + (b.Biz is { Fallen: > 0 } ? 7 : 0), b.Ruined, name, b.Biz?.Closed ?? false, b.ForSale, b.Kind, b.Facing);

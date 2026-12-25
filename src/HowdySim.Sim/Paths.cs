@@ -52,7 +52,7 @@ public sealed partial class World
             for (var k = 0; k < 8; k++)
             {
                 int nx = cx + DX[k], ny = cy + DY[k]; if ((uint)nx >= (uint)S || (uint)ny >= (uint)S || lane && net.Way[(ny >> 3) * RRow + (nx >> 3)].Lane != net.LaneGen) continue;
-                var i = ny * Row + nx; var pt = PatchOf(i); var at = Within(i); ref var m = ref (aside ? pt.M2 ??= new Trace[Patch.N * Patch.N] : pt.M ??= new Trace[Patch.N * Patch.N])[at]; if (m.Stamp == gen + 1) continue; ref var q = ref pt.C[at]; var w = Cost(ref q, build); if (w < 0) continue; if (build && _ford && w == 9) w = 1.1f; if (_roomy && Cramped(i)) w += 1.3f; if (_manner != Walker.Follower) w = Taste(i, w);
+                var i = ny * Row + nx; var pt = PatchOf(i); var at = Within(i); ref var m = ref (aside ? pt.M2 ??= Sheet() : pt.M ??= Sheet())[at]; if (m.Stamp == gen + 1) continue; ref var q = ref pt.C[at]; var w = Cost(ref q, build); if (w < 0) continue; if (build && _ford && w == 9) w = 1.1f; if (_roomy && Cramped(i)) w += 1.3f; if (_manner != Walker.Follower) w = Taste(i, w);
                 if (k >= 4 && (Cost(cy * Row + nx, build) < 0 || Cost(ny * Row + cx, build) < 0)) continue;
                 var g = gc + w * (k >= 4 ? 1.414f : 1f) + MathF.Abs(q.H - hc) * 0.8f;
                 if (m.Stamp == gen && m.G <= g) continue;
@@ -70,7 +70,12 @@ public sealed partial class World
 
     // ------------------------------------------------------------------ the lie of the land, eight metres at a time
 
-    ref Trace MarkAt(long c) { var p = PatchOf(c); return ref (_aside ? p.M2 ??= new Trace[Patch.N * Patch.N] : p.M ??= new Trace[Patch.N * Patch.N])[Within(c)]; }
+    /// <summary>Scratch paper for finding ways, one sheet to a patch. What is on it from before does no harm, since every search has a number of its own.</summary>
+    [JsonIgnore] readonly System.Collections.Concurrent.ConcurrentStack<Trace[]> _sheets = new();
+    Trace[] Sheet() => _sheets.TryPop(out var s) ? s : new Trace[Patch.N * Patch.N];
+    /// <summary>Takes the paper back from everywhere, or in the end there would be a sheet on every patch anybody ever crossed. Between two searches only.</summary>
+    void TidySheets() { var kept = _sheets.Count; foreach (var p in Patches) if (p.M is { } s) { p.M = null; if (kept++ < 256) _sheets.Push(s); } }
+    ref Trace MarkAt(long c) { var p = PatchOf(c); return ref (_aside ? p.M2 ??= Sheet() : p.M ??= Sheet())[Within(c)]; }
     struct Way8 { public float G; public int Seen, Lane; public byte Rough, From; }
     const int RRow = 1 << 15; static int RN => S >> 3; /// <summary>The country eight metres at a time, as one searcher has it in mind. There are two of them, so that neither writes over the notes of the other.</summary>
     sealed class Net8 { public readonly Sparse<Way8> Way = new(15); public int LaneGen, Rgen; public readonly PriorityQueue<int, float> Open = new(1024); public bool Stale; }

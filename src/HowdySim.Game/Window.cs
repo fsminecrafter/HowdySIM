@@ -91,7 +91,7 @@ public sealed unsafe partial class Renderer
             if (asleep != null && _asking is null or { IsCompleted: true }) _asking = Task.Run(() => { foreach (var t in asleep) w.Wake(Math.Clamp(t.x, 0, World.TileN - 1), Math.Clamp(t.y, 0, World.TileN - 1)); });
         }
         if (tiles.Count > 0) { var t = tiles[_sweep++ % tiles.Count]; if (!up.Contains(((int)t.X / 64, (int)t.Y / 64))) up.Add(((int)t.X / 64, (int)t.Y / 64)); }
-        To(_height, Rd, Td); To(_ctl, Rd, Td); To(_coarse, Rd, Td); var ring = G.Current.Ring.Handle;
+        Reserve(up.Count * (4096 * 8 + 512) + _kb.Length + 256); To(_height, Rd, Td); To(_ctl, Rd, Td); To(_coarse, Rd, Td); var ring = G.Current.Ring.Handle;
         foreach (var (tx, ty) in up)
         {
             if (!Held(tx, ty)) continue; // another tile has taken its place on the card since it was listed

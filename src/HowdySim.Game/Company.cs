@@ -56,7 +56,7 @@ public sealed partial class App
     void GoVisiting(LanGame g) { SetOut(o => Visit.Join(g, o)); _typed = null; }
     void SetOut(Func<VisitOptions, Visit> join, string first = null, string last = "", bool lady = false)
     {
-        if (_visit == null && W is { } w && At == Stage.Play && w.Player.Alive && !Headless) { _gated?.CloseGate(); KeepNow(); CloseDoors(); Keep("autosave"); } var name = W?.Player is { } me && At is Stage.Play ? me.Name : "A traveller"; _table = Clear("", null); At = Stage.Visiting; _been = _new = false; _was = -1;
+        if (_visit == null && W is { } w && At == Stage.Play && w.Player.Alive && !Headless) { _gated?.CloseGate(); KeepNow(); CloseDoors(); Keep(Copies.Autosave); } var name = W?.Player is { } me && At is Stage.Play ? me.Name : "A traveller"; _table = Clear("", null); At = Stage.Visiting; _been = _new = false; _was = -1;
         _visit = join(new VisitOptions { Key = PlayerKey(), Password = _visitWord is { Length: > 0 } ? _visitWord : null, Name = name, First = first, Last = last, Lady = lady, Clearing = LetGo, Bind = _bind, Line = _badLine, Log = Headless ? q => Console.WriteLine("  guest: " + q) : null }); _visit.Said += Heard; _visit.Notice += Noticed;
     }
     /// <summary>Leaves the visit, if there is one, and goes back to the title page.</summary>
@@ -64,6 +64,10 @@ public sealed partial class App
     /// <summary>What we are known by to every host we visit. Made once and kept with the settings.</summary>
     byte[] PlayerKey()
     {
+        if (Copies.Number is > 1 and var n) // two copies cannot be the same person in one world
+        {
+            Set.MoreKeys ??= new(); if (Set.MoreKeys.Count < n - 1) foreach (var q in (Settings.Load().MoreKeys ?? new()).Skip(Set.MoreKeys.Count)) Set.MoreKeys.Add(q); var had = Set.MoreKeys.Count; while (Set.MoreKeys.Count < n - 1) Set.MoreKeys.Add(Convert.ToHexString(Visit.NewKey())); if (Set.MoreKeys.Count > had) Set.Save(); return Convert.FromHexString(Set.MoreKeys[n - 2]);
+        }
         try { if (Convert.FromHexString(Set.PlayerKey ?? "") is { Length: >= 16 } k) return k; } catch (FormatException) { } /* the server on this computer may have made one while we were playing */ try { if (Settings.Load().PlayerKey is { } made && Convert.FromHexString(made) is { Length: >= 16 } k) { Set.PlayerKey = made; return k; } } catch (FormatException) { } var key = Visit.NewKey(); Set.PlayerKey = Convert.ToHexString(key); Set.Save(); return key;
     }
     /// <summary>Called when the host's world is about to be opened: ours has to be gone by then, for there is only one size of land at a time.</summary>

@@ -20,6 +20,10 @@ public sealed partial class App
         {
             case "lan": _onLan = true; _bind = IPAddress.Any; return true; case "badline": _badLine = new BadLine { Delay = N(a[1]) / 2, Jitter = N(a[1]) / 20, Loss = a.Length > 2 ? N(a[2]) / 100 : 0 }; return true;
             case "host": { At = Stage.Play; var t = System.Diagnostics.Stopwatch.StartNew(); var no = OpenDoors(); Console.WriteLine(no == null ? $"  open, code {_party.Code}, {t.ElapsedMilliseconds} ms" : "  not opened: " + no); if (no == null && a.Length > 1) File.WriteAllText(a[1], _party.Code); Live(0.2f); return true; }
+            case "copy": /* which copy of the game this is, and what it goes by; the key itself is not shown */ if (Set.PlayerKey == null) Set = Settings.Load(); Console.WriteLine($"  copy {Copies.Number}, alone {Copies.Alone}, saves as '{Copies.Autosave}', known by {Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(PlayerKey()))[..8]}"); return true;
+            case "tune": { if (a.Length > 2) { var q = typeof(Settings).GetProperty(a[1]); q.SetValue(Set, Convert.ChangeType(a[2], q.PropertyType, System.Globalization.CultureInfo.InvariantCulture)); Set.Save(); } var on = Settings.Load(); Console.WriteLine($"  written down: Music {on.Music}, Sound {on.Sound}, Mirrors {on.Mirrors}"); return true; }
+            case "jot": /* the daily save, or one with a name */ if (a.Length > 1) KeepAs(Rest(1)); else KeepQuietly(); Live(0.3f); if (_moment != null) KeepQuietly(); _saving?.Wait(); Live(0.3f); Console.WriteLine("  saves: " + string.Join(", ", Saves().Select(f => $"{f.Name} {f.Length / 1024} KB").Order())); return true;
+            case "flag": File.WriteAllText(a[1], ""); return true;
             case "word": _doorWord = _visitWord = a.Length > 1 ? a[1] : null; return true;
             case "shut": CloseDoors(); Live(0.5f); return true;
             case "friends": { var n = int.Parse(a[1]); var t = System.Diagnostics.Stopwatch.StartNew(); while (t.Elapsed.TotalSeconds < (a.Length > 2 ? N(a[2]) : 90) && Mates().Count(f => !f.You && !f.Coming && !f.Lost) < n) Live(0.1f); RollCall(); return true; }

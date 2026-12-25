@@ -42,8 +42,7 @@ sealed unsafe class Handbill
     /// <summary>Turns the two shaders into code for the card. It needs no device, so it can be done while the driver is still starting.</summary>
     public static (byte[] vs, byte[] fs) Cut()
     {
-        var c = ShaderC.CreateCompiler(); var o = ShaderC.CreateCompilerOptions(); byte[] One(string n, string s, ShaderKind k) { var nm = System.Text.Encoding.UTF8.GetBytes(n + "\0"); using var r = c.Compile(System.Text.Encoding.UTF8.GetBytes(s), k, nm.AsSpan(0, nm.Length - 1), "main"u8, o); return new ReadOnlySpan<byte>(r.GetBytes(), (int)r.GetLength()).ToArray(); }
-        try { return (One("splash.vert", Vs, ShaderKind.VertexShader), One("splash.frag", Fs, ShaderKind.FragmentShader)); } catch (Exception e) { throw new InvalidOperationException("The splash screen's shader failed to compile:\n" + e.Message, e); }
+        try { return (Plates.Spirv("splash.vert", Vs, ShaderKind.VertexShader), Plates.Spirv("splash.frag", Fs, ShaderKind.FragmentShader)); } catch (Exception e) { throw new InvalidOperationException("The splash screen's shader failed to compile:\n" + e.Message, e); }
     }
 
     public Handbill(Gpu g, (byte[] vs, byte[] fs) code)

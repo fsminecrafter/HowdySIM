@@ -14,7 +14,7 @@ namespace HowdySim.Game;
 [StructLayout(LayoutKind.Sequential, Pack = 4)] public struct Puff { public Vector3 P; public float R; public Vector4 C; public float Spin, Kind, Glow, Stretch; }
 
 /// <summary>A mesh with its own buffers, for things there is only one of, such as a building.</summary>
-public sealed class Model { public GpuBuffer Vb, Ib, Tb; public int TextN; public List<(int first, int n)> Parts = new(); public int Version; }
+public sealed class Model { public GpuBuffer Vb, Ib, Tb; public Hull[] Trees; public int TextN; public List<(int first, int n)> Parts = new(); public int Version; }
 
 public sealed class View
 {
@@ -64,11 +64,11 @@ public sealed class View
 /// </summary>
 public sealed unsafe partial class Renderer
 {
-    const int FrameVec = 8 + 16 + 128;
+    const int FrameVec = 8 + 16 + 128 + LampsX * LampsY / 2 + RayVec, LampsX = 48, LampsY = 30;
     const VkFormat Hdr = VkFormat.R16G16B16A16SFloat, Nrm = VkFormat.R8G8B8A8UNorm, Dep = VkFormat.D32SFloat, Ldr = VkFormat.R8G8B8A8UNorm;
     const VkImageLayout Un = VkImageLayout.Undefined, Rd = VkImageLayout.ShaderReadOnlyOptimal, Ca = VkImageLayout.ColorAttachmentOptimal, Da = VkImageLayout.DepthStencilAttachmentOptimal, Td = VkImageLayout.TransferDstOptimal;
 
-    public readonly Gpu G; public int ShadowSize = 4096; public float Scale = 1; public bool Shadows = true;
+    public readonly Gpu G; /* so far out nothing would show it */ public const float RayFar = 400; public const int ShadowFull = 4096; /* a card without shadows keeps a scrap that says light everywhere */ public int ShadowSize => _shadow?.Width ?? ShadowFull; public float Scale = 1; public bool Shadows = true;
     GpuImage _color, _normal, _depth, _shadow, _height, _ctl, _coarse, _glyph, _noise, _mirror, _bloomA, _bloomB, _ldr; public GpuImage Final; int _w, _h;
     VkSampler _linear, _wrap, _near, _cmp; public VkSampler Linear => _linear;
     VkDescriptorSetLayout _dsl; VkDescriptorPool _pool; readonly VkDescriptorSet[,] _sets = new VkDescriptorSet[Gpu.FramesInFlight, 2]; VkPipelineLayout _layout;
@@ -77,7 +77,7 @@ public sealed unsafe partial class Renderer
     public bool Mirrors = true; public float River = -0.45f; bool _mirroring;
     public VkRenderPass UiPass; VkFramebuffer _uiFb;
     GpuBuffer _grid64, _grid32, _pv, _pi; int _n64, _n32;
-    readonly Mb _proto = new(); readonly List<(int first, int n)> _models = new(); readonly List<List<Inst>> _batch = new(); readonly List<bool> _casts = new();
+    readonly Mb _proto = new(); readonly List<(int first, int n)> _models = new(); readonly List<List<Inst>> _batch = new(); readonly List<bool> _casts = new(), _solid = new();
 
     public readonly List<Vector4> LightP = new(), LightC = new(); public readonly List<Puff> Puffs = new(), Marks = new(); // marks lie flat on the ground and need no sorting
     readonly List<(Model m, int part, Inst at, bool cast)> _static = new(); readonly List<(Model m, Vector3 at, float a)> _texts = new(); readonly List<(float order, Model m, Inst at, List<int> parts)> _ghosts = new();
@@ -95,8 +95,11 @@ public sealed unsafe partial class Renderer
     public int Add(Action<Mb> build, bool cast = true)
     {
         var f = _proto.Mark; _proto.Home(); _proto.Map = null; _proto.Ranks(0, true); build(_proto);
-        _models.Add((f, _proto.Mark - f)); _batch.Add(new()); _casts.Add(cast); return _models.Count - 1;
+        _models.Add((f, _proto.Mark - f)); _batch.Add(new()); _casts.Add(cast); _solid.Add(cast && Firm(f)); return _models.Count - 1;
     }
+
+    /// <summary>Whether most of a model hides what is behind it. Leaves and grass do not.</summary>
+    bool Firm(int from) { int firm = 0, all = 0; for (var i = from; i < _proto.I.Count; i += 3) { all++; if ((_proto.V[(int)_proto.I[i]].C >> 24) is not (10 or 16)) firm++; } return firm * 2 > all; }
 
     /// <summary>Set by whoever wants to keep the window alive meanwhile: it is handed the slow part of the setting up and has to see it done before it returns.</summary>
     public Action<Action> Aside;
@@ -105,13 +108,12 @@ public sealed unsafe partial class Renderer
     public void Init(byte[] glyphs, int gw, int gh)
     {
         _linear = Sampler(VkFilter.Linear, false); _wrap = Sampler(VkFilter.Linear, false, true); _near = Sampler(VkFilter.Nearest, false); _cmp = Sampler(VkFilter.Linear, true);
-        _shadow = G.CreateImage(ShadowSize, ShadowSize, Dep, VkImageUsageFlags.DepthStencilAttachmentBit | VkImageUsageFlags.SampledBit, VkImageAspectFlags.DepthBit);
-        G.Immediate(c => Gpu.Barrier(c, _shadow.Handle, Un, Rd, VkImageAspectFlags.DepthBit));
+        ShadowMap();
         _height = G.CreateTexture(Win, Win, VkFormat.R32SFloat, new byte[Win * Win * 4]);
         _ctl = G.CreateTexture(Win, Win, VkFormat.R8G8B8A8UNorm, new byte[Win * Win * 4]);
         _coarse = G.CreateTexture(WinC, WinC, VkFormat.R8G8B8A8UNorm, new byte[WinC * WinC * 4]);
         _glyph = G.CreateTexture(gw, gh, VkFormat.R8UNorm, glyphs); { var luck = new Random(1886); var dots = new ushort[512 * 512]; for (var i = 0; i < dots.Length; i++) dots[i] = (ushort)luck.Next(65536); _noise = G.CreateTexture(512, 512, VkFormat.R16UNorm, MemoryMarshal.AsBytes(dots.AsSpan())); }
-        _pv = G.CreateStatic<Vtx>(CollectionsMarshal.AsSpan(_proto.V), VkBufferUsageFlags.VertexBufferBit); _pi = G.CreateStatic<uint>(CollectionsMarshal.AsSpan(_proto.I), VkBufferUsageFlags.IndexBufferBit);
+        _leafy = _models.Select(m => { for (var i = m.first; i < m.first + m.n; i++) if (_proto.V[(int)_proto.I[i]].C >> 24 == 10) return true; return false; }).ToArray(); _pv = G.CreateStatic<Vtx>(CollectionsMarshal.AsSpan(_proto.V), VkBufferUsageFlags.VertexBufferBit | G.ForRays); _pi = G.CreateStatic<uint>(CollectionsMarshal.AsSpan(_proto.I), VkBufferUsageFlags.IndexBufferBit | G.ForRays); _proto.V.Clear(); _proto.V.Capacity = 0; _proto.I.Clear(); _proto.I.Capacity = 0; // the card has them now
         _grid64 = Grid(64, out _n64); _grid32 = Grid(32, out _n32);
 
         var binds = new VkDescriptorSetLayoutBinding[13];
@@ -129,6 +131,17 @@ public sealed unsafe partial class Renderer
         _layout = G.Device.CreatePipelineLayout([_dsl], [new VkPushConstantRange { StageFlags = VkShaderStageFlags.VertexBit | VkShaderStageFlags.FragmentBit, Offset = new ByteSize32(0), Size = new ByteSize32(32) }], null);
         MakeUiPass(); if (Aside != null) Aside(Pipelines); else Pipelines(); Resize();
     }
+
+    /// <summary>Sixteen bits are steps of eight millimetres over the depth it covers, a twentieth of what the comparison allows for.</summary>
+    const VkFormat ShadowDep = VkFormat.D16UNorm;
+    void ShadowMap() { var n = Shadows && !(RaysOn && RaySun) ? ShadowFull : 64; if (_shadow?.Width == n) return; if (_shadow != null) { G.Device.WaitIdle(); G.DestroyImage(_shadow); } _shadow = G.CreateImage(n, n, ShadowDep, VkImageUsageFlags.DepthStencilAttachmentBit | VkImageUsageFlags.SampledBit, VkImageAspectFlags.DepthBit); G.Immediate(c => Gpu.Barrier(c, _shadow.Handle, Un, Rd, VkImageAspectFlags.DepthBit)); }
+    void MirrorImage()
+    {
+        int w = Mirrors ? _w : 64, h = Mirrors ? _h : 64; if (_mirror is { Gone: false } && _mirror.Width == w && _mirror.Height == h) return; if (_mirror is { Gone: false }) { G.Device.WaitIdle(); G.DestroyImage(_mirror); }
+        _mirror = G.CreateImage(w, h, Hdr, VkImageUsageFlags.ColorAttachmentBit | VkImageUsageFlags.SampledBit, VkImageAspectFlags.ColorBit); var m = _mirror; G.Immediate(c => Gpu.Barrier(c, m.Handle, Un, Rd, VkImageAspectFlags.ColorBit));
+    }
+    /// <summary>The pictures only some settings need come and go with them. Between two frames only.</summary>
+    public void Suit() { var (s, m) = (_shadow, _mirror); ShadowMap(); MirrorImage(); if (s != _shadow || m != _mirror) { G.Device.WaitIdle(); WriteSets(); } SuitRays(); }
 
     GpuBuffer Grid(int n, out int count)
     {
@@ -158,16 +171,21 @@ public sealed unsafe partial class Renderer
     enum Blend { None, Alpha, Multiply, Off }
     enum In { None, Mesh, Tile, Text, Puff }
 
+    VkPipeline _first; VkPipelineCache _cache;
+    /// <summary>The shader for solid things, changed for what can be seen through.</summary>
+    static string GhostFs => Shaders.MeshFs.Replace(" layout(location=1) out vec4 o1;", "").Replace(" o1 = vec4(n * 0.5 + 0.5, m == 16 ? 1.0 : x.z);", "").Replace("+ em, wp), x.y);", "+ em * (pc.A.y > 0.5 ? mix(-0.28, 1.0, x.y) : 1.0), wp), pc.A.y > 0.5 && m != 8 ? clamp((x.y - 0.3) / 0.7, 0.0, 1.0) : x.y);");
     void Pipelines()
     {
+        _cache = Plates.Open(G.Device);
         VkShaderModule V(string n, string src) => G.Compile(n, src, ShaderKind.VertexShader);
         VkShaderModule F(string n, string src) => G.Compile(n, src, ShaderKind.FragmentShader);
-        var full = V("full.vert", Shaders.FullVs); var mv = V("mesh.vert", Shaders.MeshVs); var mf = F("mesh.frag", Shaders.MeshFs); var none = F("shadow.frag", Shaders.ShadowFs); var mg = F("ghost.frag", Shaders.MeshFs.Replace(" layout(location=1) out vec4 o1;", "").Replace(" o1 = vec4(n * 0.5 + 0.5, m == 16 ? 1.0 : x.z);", "").Replace("+ em, wp), x.y);", "+ em * (pc.A.y > 0.5 ? mix(-0.28, 1.0, x.y) : 1.0), wp), pc.A.y > 0.5 && m != 8 ? clamp((x.y - 0.3) / 0.7, 0.0, 1.0) : x.y);"));
+        var full = V("full.vert", Shaders.FullVs); var mv = V("mesh.vert", Shaders.MeshVs); var mf = F("mesh.frag", Shaders.MeshFs); var none = F("shadow.frag", Shaders.ShadowFs); var mg = F("ghost.frag", GhostFs);
         _mesh = Pipe(mv, mf, In.Mesh, [Hdr, Nrm], [Blend.None, Blend.None], true, true);
         _meshShadow = Pipe(mv, none, In.Mesh, [], [], true, true, true);
         _terrain = Pipe(V("terrain.vert", Shaders.TerrainVs), F("terrain.frag", Shaders.TerrainFs), In.Tile, [Hdr, Nrm], [Blend.None, Blend.None], true, true);
         _ink = Pipe(full, F("ink.frag", Shaders.InkFs), In.None, [Hdr], [Blend.Multiply], false, false, depthFmt: false);
         _water = Pipe(V("water.vert", Shaders.WaterVs), F("water.frag", Shaders.WaterFs), In.Tile, [Hdr], [Blend.Alpha], true, true);
+        _first = Pipe(mv, none, In.Mesh, [Hdr, Nrm], [Blend.Off, Blend.Off], true, true);
         _ghostZ = Pipe(mv, none, In.Mesh, [Hdr], [Blend.Off], true, true);
         _ghost = Pipe(mv, mg, In.Mesh, [Hdr], [Blend.Alpha], true, false);
         _text = Pipe(V("text.vert", Shaders.TextVs), F("text.frag", Shaders.TextFs), In.Text, [Hdr], [Blend.Alpha], true, false);
@@ -180,9 +198,10 @@ public sealed unsafe partial class Renderer
         _blurV = Pipe(full, F("blurv.frag", Shaders.BlurFs.Replace("SRC", "LdrT")), In.None, [Hdr], [Blend.None], false, false, depthFmt: false);
         _grade = Pipe(full, F("grade.frag", Shaders.GradeFs), In.None, [Ldr], [Blend.None], false, false, depthFmt: false);
         _fxaa = Pipe(full, F("fxaa.frag", Shaders.FxaaFs), In.None, [Ldr], [Blend.None], false, false, depthFmt: false);
+        Plates.Close(G.Device, _cache); _cache = VkPipelineCache.NullHandle; G.DropModules();
     }
 
-    VkPipeline Pipe(VkShaderModule vs, VkShaderModule fs, In input, VkFormat[] colors, Blend[] blends, bool test, bool write, bool bias = false, bool depthFmt = true)
+    VkPipeline Pipe(VkShaderModule vs, VkShaderModule fs, In input, VkFormat[] colors, Blend[] blends, bool test, bool write, bool bias = false, bool depthFmt = true, VkPipelineLayout? lay = null)
     {
         var main = stackalloc byte[5]; "main\0"u8.CopyTo(new Span<byte>(main, 5));
         var stages = stackalloc VkPipelineShaderStageCreateInfo[2];
@@ -220,11 +239,11 @@ public sealed unsafe partial class Renderer
         {
             var vi = new VkPipelineVertexInputStateCreateInfo { VertexBindingDescriptionCount = ba.Length, VertexBindingDescriptions = pb, VertexAttributeDescriptionCount = aa.Length, VertexAttributeDescriptions = pa };
             var cb = new VkPipelineColorBlendStateCreateInfo { AttachmentCount = blends.Length, Attachments = pc };
-            var rn = new VkPipelineRenderingCreateInfo { ColorAttachmentCount = colors.Length, ColorAttachmentFormats = pf, DepthAttachmentFormat = depthFmt ? Dep : VkFormat.Undefined };
-            return G.Device.CreateGraphicsPipeline(VkPipelineCache.NullHandle, new VkGraphicsPipelineCreateInfo
+            var rn = new VkPipelineRenderingCreateInfo { ColorAttachmentCount = colors.Length, ColorAttachmentFormats = pf, DepthAttachmentFormat = !depthFmt ? VkFormat.Undefined : colors.Length == 0 ? ShadowDep : Dep };
+            return G.Device.CreateGraphicsPipeline(_cache, new VkGraphicsPipelineCreateInfo
             {
                 Next = &rn, StageCount = 2, Stages = stages, VertexInputState = &vi, InputAssemblyState = &ia, ViewportState = &vp, RasterizationState = &rs,
-                MultisampleState = &ms, DepthStencilState = &dz, ColorBlendState = &cb, DynamicState = &ds, Layout = _layout,
+                MultisampleState = &ms, DepthStencilState = &dz, ColorBlendState = &cb, DynamicState = &ds, Layout = lay ?? _layout,
             }, null);
         }
     }
@@ -237,7 +256,7 @@ public sealed unsafe partial class Renderer
         if (_uiFb.IsNotNull()) G.Device.DestroyFramebuffer(_uiFb, null);
         _w = Math.Max(64, (int)(G.SwapWidth * Scale)); _h = Math.Max(64, (int)(G.SwapHeight * Scale));
         const VkImageUsageFlags ct = VkImageUsageFlags.ColorAttachmentBit | VkImageUsageFlags.SampledBit; const VkImageAspectFlags col = VkImageAspectFlags.ColorBit;
-        _color = G.CreateImage(_w, _h, Hdr, ct, col); _mirror = G.CreateImage(_w, _h, Hdr, ct, col); { var m = _mirror; G.Immediate(c => Gpu.Barrier(c, m.Handle, Un, Rd, col)); } _normal = G.CreateImage(_w, _h, Nrm, ct, col);
+        _color = G.CreateImage(_w, _h, Hdr, ct, col); MirrorImage(); _normal = G.CreateImage(_w, _h, Nrm, ct, col);
         _depth = G.CreateImage(_w, _h, Dep, VkImageUsageFlags.DepthStencilAttachmentBit | VkImageUsageFlags.SampledBit, VkImageAspectFlags.DepthBit);
         _bloomA = G.CreateImage(_w / 4, _h / 4, Hdr, ct, col); _bloomB = G.CreateImage(_w / 4, _h / 4, Hdr, ct, col); _ldr = G.CreateImage(_w, _h, Ldr, ct, col);
         Final = G.CreateImage(G.SwapWidth, G.SwapHeight, Ldr, VkImageUsageFlags.ColorAttachmentBit | VkImageUsageFlags.TransferSrcBit | VkImageUsageFlags.SampledBit, col);
@@ -246,12 +265,14 @@ public sealed unsafe partial class Renderer
         WriteSets();
     }
 
+    void WriteRing(int f, int k) { var bi = new VkDescriptorBufferInfo { Buffer = G.Frames[f].Ring.Handle, Offset = new ByteSize64(0), Range = new ByteSize64(FrameVec * 16) }; G.Device.UpdateDescriptorSets([new VkWriteDescriptorSet { DstSet = _sets[f, k], DstBinding = 0, DescriptorCount = 1, DescriptorType = VkDescriptorType.UniformBufferDynamic, BufferInfo = &bi }], []); }
+    /// <summary>What the rest of this picture hands over, besides the ground.</summary>
+    int _rest; void Reserve(int ground) { if (G.Reserve(_rest + ground)) { WriteRing(G.FrameIndex, 0); WriteRing(G.FrameIndex, 1); } }
     void WriteSets()
     {
         for (var f = 0; f < Gpu.FramesInFlight; f++) for (var k = 0; k < 2; k++)
         {
-            var set = _sets[f, k]; var bi = new VkDescriptorBufferInfo { Buffer = G.Frames[f].Ring.Handle, Offset = new ByteSize64(0), Range = new ByteSize64(FrameVec * 16) };
-            G.Device.UpdateDescriptorSets([new VkWriteDescriptorSet { DstSet = set, DstBinding = 0, DescriptorCount = 1, DescriptorType = VkDescriptorType.UniformBufferDynamic, BufferInfo = &bi }], []);
+            var set = _sets[f, k]; WriteRing(f, k);
             void Img(int b, GpuImage i, VkSampler s)
             {
                 var ii = new VkDescriptorImageInfo { Sampler = s, ImageView = i.View, ImageLayout = Rd };
@@ -278,18 +299,19 @@ public sealed unsafe partial class Renderer
     /// <summary>Window panes drawn after everything solid. At 1 they are the dark mirrors seen from far off, lower they let the room behind show.</summary>
     public void Glass(Model m, int part, Vector3 at, float lit, float id, float fade) { if (part < m.Parts.Count && m.Parts[part].n > 0) _glass.Add((m, part, Pack(Matrix4x4.CreateTranslation(at), Sooty, lit, id, fade))); }
     public void Text(Model m, Vector3 at, float a) { if (m.TextN > 0) _texts.Add((m, at, a)); }
-    public void Light(Vector3 p, float r, Vector3 c) { if (LightP.Count < 400) { LightP.Add(new(p, r)); LightC.Add(new(c, 0)); } }
+    /// <param name="gap">how far around it nothing keeps its light in, so that a lamp does not stand in its own light; less than nothing for a light that is only there for the look of it and throws no shadows</param>
+    public void Light(Vector3 p, float r, Vector3 c, float gap = 0.42f) { if (LightP.Count < 400) { LightP.Add(new(p, r)); LightC.Add(new(c, gap)); } }
 
     /// <param name="quick">for a model that will be replaced again in a moment: it is written straight into shared memory instead of waiting for the card</param>
     public Model Upload(Mb m, List<int> marks, List<TxtVtx> text)
     {
         var o = new Model();
-        if (m.I.Count > 0) { o.Vb = G.CreateStatic<Vtx>(CollectionsMarshal.AsSpan(m.V), VkBufferUsageFlags.VertexBufferBit); o.Ib = G.CreateStatic<uint>(CollectionsMarshal.AsSpan(m.I), VkBufferUsageFlags.IndexBufferBit); }
+        if (m.I.Count > 0) { o.Vb = G.CreateStatic<Vtx>(CollectionsMarshal.AsSpan(m.V), VkBufferUsageFlags.VertexBufferBit | G.ForRays); o.Ib = G.CreateStatic<uint>(CollectionsMarshal.AsSpan(m.I), VkBufferUsageFlags.IndexBufferBit | G.ForRays); }
         for (var i = 0; i + 1 < marks.Count; i++) o.Parts.Add((marks[i], marks[i + 1] - marks[i]));
         if (text is { Count: > 0 }) { o.Tb = G.CreateStatic<TxtVtx>(CollectionsMarshal.AsSpan(text), VkBufferUsageFlags.VertexBufferBit); o.TextN = text.Count; }
         return o;
     }
-    public void Free(Model m) { if (m == null) return; G.Destroy(m.Vb); G.Destroy(m.Ib); G.Destroy(m.Tb); }
+    public void Free(Model m) { if (m == null) return; Uproot(m); G.Destroy(m.Vb); G.Destroy(m.Ib); G.Destroy(m.Tb); }
 
     // ------------------------------------------------------------------ drawing
 
@@ -315,7 +337,7 @@ public sealed unsafe partial class Renderer
         _c.BeginRendering(new VkRenderingInfo { RenderArea = new VkRect2D(new VkExtent2D(w, h)), LayerCount = 1, ColorAttachmentCount = col.Length, ColorAttachments = at, DepthAttachment = depth != null ? &d : null });
         _c.SetViewport(0, [new VkViewport { Width = w, Height = h, MaxDepth = 1 }]); _c.SetScissor(0, [new VkRect2D(new VkExtent2D(w, h))]);
     }
-    void To(GpuImage i, VkImageLayout a, VkImageLayout b) => Gpu.Barrier(_c, i.Handle, a, b, i.Format == Dep ? VkImageAspectFlags.DepthBit : VkImageAspectFlags.ColorBit);
+    void To(GpuImage i, VkImageLayout a, VkImageLayout b) => Gpu.Barrier(_c, i.Handle, a, b, i.Format is Dep or ShadowDep ? VkImageAspectFlags.DepthBit : VkImageAspectFlags.ColorBit);
 
     void Full(VkPipeline p, GpuImage to, Vector4 a, Vector4 b, bool post)
     {
@@ -338,23 +360,22 @@ public sealed unsafe partial class Renderer
 
     public void Draw(CommandBuffer cmd, World w, View v, List<Vector2> tiles, List<Vector2> wet, Action<CommandBuffer> ui)
     {
-        G.Flush(cmd); _c = cmd; _set0 = _sets[G.FrameIndex, 0]; _set1 = _sets[G.FrameIndex, 1]; Ground(w, v.Focus, tiles); Drawn = Tris = 0; v.Survey(); _mirroring = Mirrors && v.Near == v.Range && (wet.Count > 0 || Wet.X > 0.02f || _anyWet); var datum = v.Datum; var low = new Vector3(datum, 0); Uniforms(v);
+        G.Flush(cmd); _c = cmd; _set0 = _sets[G.FrameIndex, 0]; _set1 = _sets[G.FrameIndex, 1]; var total = _static.Count + _ghosts.Count + _glass.Count; foreach (var l in _batch) total += l.Count; _tracing = RaysOn && v.HalfH < RayFar; _rest = (_tracing ? StandBytes(total) : 0) + 8 * 256 + (total + 1) * sizeof(Inst) + (tiles.Count * 2 + wet.Count) * sizeof(Vector2) + (Marks.Count + Puffs.Count) * sizeof(Puff) + FrameVec * 16; Ground(w, v.Focus, tiles); Drawn = Tris = 0; v.Survey(); _mirroring = Mirrors && v.Near == v.Range && (wet.Count > 0 || Wet.X > 0.02f || _anyWet); var datum = v.Datum; var low = new Vector3(datum, 0); Uniforms(v);
         // everything instanced goes into the ring once and is used by both the shadow and the picture
-        var total = _static.Count + _ghosts.Count + _glass.Count; foreach (var l in _batch) total += l.Count;
         var inst = G.RingAlloc<Inst>(Math.Max(1, total), out var io); var at = new int[_batch.Count]; var n = 0;
         for (var i = 0; i < _batch.Count; i++) { at[i] = n; CollectionsMarshal.AsSpan(_batch[i]).CopyTo(inst[n..]); n += _batch[i].Count; }
         var sAt = n; foreach (var s in _static) inst[n++] = s.at; _ghosts.Sort((a, b) => a.order.CompareTo(b.order)); var gAt = n; foreach (var s in _ghosts) inst[n++] = s.at; var wAt = n; foreach (var s in _glass) inst[n++] = s.at; if (datum != default) for (var i = 0; i < n; i++) { inst[i].M0.W -= datum.X; inst[i].M1.W -= datum.Y; }
-        var ring = G.Current.Ring.Handle; const VkIndexType U32 = VkIndexType.UInt32;
+        if (_tracing) { Stand(datum); RaySets(); } var ring = G.Current.Ring.Handle; const VkIndexType U32 = VkIndexType.UInt32;
 
-        void Meshes(bool shadow)
+        void Meshes(bool shadow, bool first = false)
         {
             _c.BindVertexBuffers(0, [_pv.Handle, ring], [O(0), O(io)]); _c.BindIndexBuffer(_pi.Handle, O(0), U32);
-            for (var i = 0; i < _batch.Count; i++) if (_batch[i].Count > 0 && (!shadow || _casts[i])) { _c.DrawIndexed(_models[i].n, _batch[i].Count, _models[i].first, 0, at[i]); Drawn++; Tris += _models[i].n / 3 * _batch[i].Count; }
+            for (var i = 0; i < _batch.Count; i++) if (_batch[i].Count > 0 && (!shadow || _casts[i]) && (!first || _solid[i])) { _c.DrawIndexed(_models[i].n, _batch[i].Count, _models[i].first, 0, at[i]); Drawn++; Tris += _models[i].n / 3 * _batch[i].Count; }
             Model bound = null;
             for (var i = 0; i < _static.Count; i++)
             {
-                var s = _static[i]; if (shadow && !s.cast) continue;
-                if (bound != s.m) { bound = s.m; _c.BindVertexBuffers(0, [s.m.Vb.Handle, ring], [O(0), O(io)]); _c.BindIndexBuffer(s.m.Ib.Handle, O(0), U32); } var (from, len) = (s.m.Parts[s.part].first, s.m.Parts[s.part].n); var me = i; while (i + 1 < _static.Count && _static[i + 1] is var q && q.m == s.m && (!shadow || q.cast) && q.m.Parts[q.part].first == from + len && q.at.M0 == s.at.M0 && q.at.M1 == s.at.M1 && q.at.M2 == s.at.M2 && (shadow || q.at.Lit == s.at.Lit && q.at.Fade == s.at.Fade && q.at.Id == s.at.Id && q.at.Tint == s.at.Tint)) { len += q.m.Parts[q.part].n; i++; } /* what hangs together goes out together */ _c.DrawIndexed(len, 1, from, 0, sAt + me); Drawn++; Tris += len / 3;
+                var s = _static[i]; if (shadow && !s.cast || first && s.at.Fade < 0.999f) continue;
+                if (bound != s.m) { bound = s.m; _c.BindVertexBuffers(0, [s.m.Vb.Handle, ring], [O(0), O(io)]); _c.BindIndexBuffer(s.m.Ib.Handle, O(0), U32); } var (from, len) = (s.m.Parts[s.part].first, s.m.Parts[s.part].n); var me = i; while (i + 1 < _static.Count && _static[i + 1] is var q && q.m == s.m && (!shadow || q.cast) && q.m.Parts[q.part].first == from + len && q.at.M0 == s.at.M0 && q.at.M1 == s.at.M1 && q.at.M2 == s.at.M2 && (shadow || first && q.at.Fade >= 0.999f || q.at.Lit == s.at.Lit && q.at.Fade == s.at.Fade && q.at.Id == s.at.Id && q.at.Tint == s.at.Tint)) { len += q.m.Parts[q.part].n; i++; } /* what hangs together goes out together */ _c.DrawIndexed(len, 1, from, 0, sAt + me); Drawn++; Tris += len / 3;
             }
         }
         void Ghosts(int i)
@@ -362,20 +383,25 @@ public sealed unsafe partial class Renderer
             var s = _ghosts[i]; _c.BindVertexBuffers(0, [s.m.Vb.Handle, ring], [O(0), O(io)]); _c.BindIndexBuffer(s.m.Ib.Handle, O(0), U32);
             foreach (var p in s.parts) if (p < s.m.Parts.Count && s.m.Parts[p].n > 0) _c.DrawIndexed(s.m.Parts[p].n, 1, s.m.Parts[p].first, 0, gAt + i);
         }
-        void Words(Model m, Vector3 p, float a) { Bind(_text); Push(new(p - low, a)); _c.BindVertexBuffers(0, [m.Tb.Handle], [O(0)]); _c.Draw(m.TextN, 1, 0, 0); }
+        void Words(Model m, Vector3 p, float a) { Bind(_text, _kit?.Text ?? default); Push(new(p - low, a)); _c.BindVertexBuffers(0, [m.Tb.Handle], [O(0)]); _c.Draw(m.TextN, 1, 0, 0); }
 
         To(_shadow, Un, Da); Pass(ShadowSize, ShadowSize, [], _shadow, true, true);
-        if (Shadows) { Bind(_meshShadow); Push(new(1, 0, 0, 0)); Meshes(true); for (var i = 0; i < _ghosts.Count; i++) Ghosts(i); }
-        _c.EndRendering(); To(_shadow, Da, Rd); G.Stamp(_c);
-
-        To(_color, Un, Ca); To(_normal, Un, Ca); To(_depth, Un, Da); Pass(_w, _h, [_color, _normal], _depth, true, true);
-        Bind(_mesh); Push(default); Meshes(false); // first what stands on the ground, so that the ground under it need not be painted
-        if (tiles.Count > 0)
+        if (Shadows && !(_tracing && RaySun)) { Bind(_meshShadow); Push(new(1, 0, 0, 0)); Meshes(true); for (var i = 0; i < _ghosts.Count; i++) Ghosts(i); }
+        _c.EndRendering(); To(_shadow, Da, Rd);
+        void Land(VkPipeline p, VkPipeline ray)
         {
-            var ts = G.RingAlloc<Vector2>(tiles.Count, out var to); for (var i = 0; i < ts.Length; i++) ts[i] = tiles[i] - datum; var far = v.HalfH > 70;
-            Bind(_terrain); Push(new(0, far ? 32 : 64, far ? 2 : 1, 0), new(World.S - 1 - datum.X, World.S - 1 - datum.Y, 0, 0)); _c.BindVertexBuffers(0, [ring], [O(to)]); _c.BindIndexBuffer((far ? _grid32 : _grid64).Handle, O(0), U32); _c.DrawIndexed(far ? _n32 : _n64, tiles.Count, 0, 0, 0);
+            if (tiles.Count == 0) return; var ts = G.RingAlloc<Vector2>(tiles.Count, out var to); for (var i = 0; i < ts.Length; i++) ts[i] = tiles[i] - datum; var far = v.HalfH > 70;
+            Bind(p, ray); Push(new(0, far ? 32 : 64, far ? 2 : 1, 0), new(World.S - 1 - datum.X, World.S - 1 - datum.Y, 0, 0)); _c.BindVertexBuffers(0, [ring], [O(to)]); _c.BindIndexBuffer((far ? _grid32 : _grid64).Handle, O(0), U32); _c.DrawIndexed(far ? _n32 : _n64, tiles.Count, 0, 0, 0);
         }
-        _c.EndRendering(); G.Stamp(_c);
+        To(_color, Un, Ca); To(_normal, Un, Ca); To(_depth, Un, Da);
+        if (_tracing) // where everything is, then the light, then the paint
+        {
+            Pass(_w, _h, [_color, _normal], _depth, true, true); BindRay(_kit.First); Push(default); Meshes(false); Land(default, _kit.FirstLand); _c.EndRendering(); To(_depth, Da, Rd); To(_normal, Ca, Rd); To(_color, Ca, Rd); CastRays(); To(_depth, Rd, Da); To(_normal, Rd, Ca); To(_color, Rd, Ca);
+        }
+        G.Stamp(_c); Pass(_w, _h, [_color, _normal], _depth, true, !_tracing);
+        if (!_tracing) { Bind(_first); Push(new(0, 0, 0, 1)); Meshes(false, true); } // the depth of everything solid, so that no dot is painted twice
+        Bind(_mesh, _kit?.Mesh ?? default); Push(default); Meshes(false); // first what stands on the ground, so that the ground under it need not be painted
+        Land(_terrain, _kit?.Terrain ?? default); _c.EndRendering(); G.Stamp(_c);
 
         To(_depth, Da, Rd); To(_normal, Ca, Rd); Gpu.Barrier(_c, _color.Handle, Ca, Ca, VkImageAspectFlags.ColorBit);
         Pass(_w, _h, [_color], null, false, false); Bind(_ink); Push(default); _c.Draw(3, 1, 0, 0); _c.EndRendering();
@@ -384,20 +410,20 @@ public sealed unsafe partial class Renderer
         if (wet.Count > 0)
         {
             var ts = G.RingAlloc<Vector2>(wet.Count, out var to); for (var i = 0; i < ts.Length; i++) ts[i] = wet[i] - datum;
-            Bind(_water); Push(default); _c.BindVertexBuffers(0, [ring], [O(to)]); _c.Draw(6, wet.Count, 0, 0);
+            Bind(_water, _kit?.Water ?? default); Push(default); _c.BindVertexBuffers(0, [ring], [O(to)]); _c.Draw(6, wet.Count, 0, 0);
         }
         foreach (var (m, p, a) in _texts) if (a >= 0.99f) Words(m, p, a);
         if (Marks.Count > 0) { var ms = G.RingAlloc<Puff>(Marks.Count, out var mo); CollectionsMarshal.AsSpan(Marks).CopyTo(ms); if (datum != default) foreach (ref var q in ms) q.P -= low; Bind(_puffs); Push(default); _c.BindVertexBuffers(0, [ring], [O(mo)]); _c.Draw(6, Marks.Count, 0, 0); }
         if (_glass.Count > 0)
         {
-            Bind(_ghost); Push(new(0, 1, 1, 0)); for (var i = 0; i < _glass.Count; i++) { var s = _glass[i]; _c.BindVertexBuffers(0, [s.m.Vb.Handle, ring], [O(0), O(io)]); _c.BindIndexBuffer(s.m.Ib.Handle, O(0), U32); _c.DrawIndexed(s.m.Parts[s.part].n, 1, s.m.Parts[s.part].first, 0, wAt + i); Drawn++; }
+            Bind(_ghost, _kit?.Ghost ?? default); Push(new(0, 1, 1, 0)); for (var i = 0; i < _glass.Count; i++) { var s = _glass[i]; _c.BindVertexBuffers(0, [s.m.Vb.Handle, ring], [O(0), O(io)]); _c.BindIndexBuffer(s.m.Ib.Handle, O(0), U32); _c.DrawIndexed(s.m.Parts[s.part].n, 1, s.m.Parts[s.part].first, 0, wAt + i); Drawn++; }
         }
         if (_mirroring)
         {
-            _c.EndRendering(); To(_depth, Da, Rd); To(_color, Ca, Rd); Full(_look, _mirror, default, default, false); To(_color, Rd, Ca);
+            _c.EndRendering(); To(_depth, Da, Rd); To(_color, Ca, Rd); if (_tracing && RayMirror) RayFull(_kit.Look, Step.Main, _mirror, default); else Full(_look, _mirror, default, default, false); To(_color, Rd, Ca);
             Pass(_w, _h, [_color], null, false, false); Bind(_sheen); Push(default); _c.Draw(3, 1, 0, 0); _c.EndRendering(); Gpu.Barrier(_c, _color.Handle, Ca, Ca, VkImageAspectFlags.ColorBit); To(_depth, Rd, Da); Pass(_w, _h, [_color], _depth, false, false);
         }
-        for (var i = 0; i < _ghosts.Count; i++) { Bind(_ghostZ); Push(new(0, 0, 1, 0)); Ghosts(i); Bind(_ghost); Push(new(0, 0, 1, 0)); Ghosts(i); }
+        for (var i = 0; i < _ghosts.Count; i++) { Bind(_ghostZ); Push(new(0, 0, 1, 0)); Ghosts(i); Bind(_ghost, _kit?.Ghost ?? default); Push(new(0, 0, 1, 0)); Ghosts(i); }
         foreach (var (m, p, a) in _texts) if (a < 0.99f) Words(m, p, a);
         if (Puffs.Count > 0)
         {
@@ -421,7 +447,7 @@ public sealed unsafe partial class Renderer
 
         var deep = v.HalfH / MathF.Sin(v.Pitch); var rad = MathF.Sqrt(v.HalfH * v.HalfH * v.Aspect * v.Aspect + deep * deep) * 1.04f + 4;
         var f = -SunDir; var r = Vector3.Normalize(Vector3.Cross(f, MathF.Abs(f.Z) > 0.98f ? Vector3.UnitX : Vector3.UnitZ)); var up = Vector3.Cross(r, f);
-        var tx = 2 * rad / ShadowSize; var c = v.Here; float a = Vector3.Dot(c, r), b = Vector3.Dot(c, up);
+        var tx = 2 * rad / ShadowFull; var c = v.Here; float a = Vector3.Dot(c, r), b = Vector3.Dot(c, up);
         c += r * (MathF.Floor(a / tx) * tx - a) + up * (MathF.Floor(b / tx) * tx - b); // step by whole shadow pixels, so edges do not crawl
         Mat(u[4..8], View.Ortho(r, up, f, c, rad, rad, 260));
 
@@ -437,5 +463,16 @@ public sealed unsafe partial class Renderer
             var p = idx.Select(i => LightP[i]).ToArray(); var q = idx.Select(i => LightC[i]).ToArray(); LightP.Clear(); LightP.AddRange(p); LightC.Clear(); LightC.AddRange(q);
         }
         u[k++] = new(n, tx, Drift.X, Drift.Y); for (var i = 0; i < n; i++) { u[k + i] = LightP[i] - new Vector4(v.Datum, 0, 0); u[k + 64 + i] = LightC[i]; }
+        if (_tracing) RayUniforms(u.Slice(k + 128 + LampsX * LampsY / 2, RayVec), v);
+        // which lamps reach which square of the picture, so that a dot only asks those near it
+        var held = MemoryMarshal.Cast<Vector4, ulong>(u.Slice(k + 128, LampsX * LampsY / 2)); float wide = v.HalfH * v.Aspect;
+        for (var i = 0; i < n; i++)
+        {
+            var l = u[k + i]; var c0 = Vector4.Transform(new Vector4(l.X, l.Y, l.Z, 1), v.Matrix); float cx = (c0.X / c0.W * 0.5f + 0.5f) * LampsX, cy = (c0.Y / c0.W * 0.5f + 0.5f) * LampsY, rx = l.W / wide * 0.5f * LampsX, ry = l.W / v.HalfH * 0.5f * LampsY;
+            for (var y = Math.Max(0, (int)MathF.Floor(cy - ry - 0.1f)); y <= Math.Min(LampsY - 1, (int)MathF.Floor(cy + ry + 0.1f)); y++)
+            {
+                var dy = MathF.Max(0, MathF.Max(y - 0.1f - cy, cy - y - 1.1f)) / ry; if (dy >= 1) continue; var half = rx * MathF.Sqrt(1 - dy * dy) + 0.1f; for (var x = Math.Max(0, (int)MathF.Floor(cx - half)); x <= Math.Min(LampsX - 1, (int)MathF.Floor(cx + half)); x++) held[y * LampsX + x] |= 1ul << i;
+            }
+        }
     }
 }

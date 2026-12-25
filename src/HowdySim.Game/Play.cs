@@ -1,5 +1,6 @@
 using System.Numerics;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using Brutal.GlfwApi;
 using Brutal.ImGuiApi;
 using Brutal.Numerics;
@@ -16,14 +17,30 @@ public enum Leaf { None, Satchel, Map, Journal, Paper, Build, Trade, Bank, Cards
 
 public sealed class Settings
 {
-    public float Sound { get; set; } = 0.7f; public float Music { get; set; } = 0.5f; public float Scale { get; set; } = 1; public float Detail { get; set; } = 1; public bool Full { get; set; } public bool PointDrive { get; set; } public bool VSync { get; set; } = true; public bool Shadows { get; set; } = true; public bool Mirrors { get; set; } = true; public bool Splash { get; set; } = true; public bool Haiku { get; set; } = true; public string Model { get; set; } = Brain.All[0].Id; public Depth Depth { get; set; } public Amount Amount { get; set; } = Amount.Medium; public Split Split { get; set; } = Split.Basic; public int Fold { get; set; } = 50; public bool KeepNamed { get; set; } = true; public int LandKm { get; set; } = 8; public bool Settle { get; set; } = true; public bool Plan { get; set; } public float Most { get; set; } = 400; public float Limit { get; set; } = 0.5f; public bool Seen { get; set; } public bool Mini { get; set; } = true; public bool MapShops { get; set; } = true; public bool MapMarks { get; set; } = true; public bool Fahrenheit { get; set; }
+    public float Sound { get; set; } = 0.7f; public float Music { get; set; } = 0.5f; public float Scale { get; set; } = 1; public float Detail { get; set; } = 1; public bool Full { get; set; } public bool PointDrive { get; set; } public bool VSync { get; set; } = true; public bool Shadows { get; set; } = true; public bool Mirrors { get; set; } = true; public bool Rays { get; set; } public bool RayLamps { get; set; } = true; public bool RaySun { get; set; } = true; public bool RayMirror { get; set; } = true; public bool RayBounce { get; set; } = true; public bool Splash { get; set; } = true; public bool Haiku { get; set; } = true; public string Model { get; set; } = Brain.All[0].Id; public Depth Depth { get; set; } public Amount Amount { get; set; } = Amount.Medium; public Split Split { get; set; } = Split.Basic; public int Fold { get; set; } = 50; public bool KeepNamed { get; set; } = true; public int LandKm { get; set; } = 8; public bool Settle { get; set; } = true; public bool Plan { get; set; } public float Most { get; set; } = 400; public float Limit { get; set; } = 0.5f; public bool Seen { get; set; } public bool Mini { get; set; } = true; public bool MapShops { get; set; } = true; public bool MapMarks { get; set; } = true; public bool Fahrenheit { get; set; }
     /// <summary>What hosts know us by, made once; what our own join code is made with, so that it stays the same; the codes that worked, the newest first; whether guests may talk with people through Claude at our cost.</summary>
     public string PlayerKey { get; set; } public string DoorSecret { get; set; } public List<string> Visited { get; set; } = new(); public bool GuestMinds { get; set; }
     /// <summary>How friends get in: by UDP, TCP or both; at which port, 0 for the usual one; and the address of the tunnel they come through, if there is one. The server takes these too unless it is told otherwise.</summary>
     public Net.Carry DoorBy { get; set; } public int DoorPort { get; set; } public string DoorAddress { get; set; }
     public static string Dir => Environment.GetEnvironmentVariable("HOWDYSIM_HOME") is { Length: > 0 } home ? home : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "HowdySim");
-    public static Settings Load() { try { return JsonSerializer.Deserialize<Settings>(File.ReadAllText(Path.Combine(Dir, "settings.json"))) ?? new(); } catch { return new(); } }
-    public void Save() { try { Directory.CreateDirectory(Dir); File.WriteAllText(Path.Combine(Dir, "settings.json"), JsonSerializer.Serialize(this)); } catch { } }
+    /// <summary>What the second copy of the game, the third and so on are known by to hosts. Each is a player of their own.</summary>
+    public List<string> MoreKeys { get; set; } = new();
+    static string Paper => Path.Combine(Dir, "settings.json"); JsonObject _was; JsonObject Now() => (JsonObject)JsonSerializer.SerializeToNode(this);
+    static string Read() { for (var i = 0; ; i++) try { return File.ReadAllText(Paper); } catch (IOException e) when (i < 5 && e is not (FileNotFoundException or DirectoryNotFoundException)) { Thread.Sleep(20); } }
+    public static Settings Load() { Settings s; try { s = JsonSerializer.Deserialize<Settings>(Read()) ?? new(); } catch { s = new(); } s._was = s.Now(); return s; }
+    /// <summary>Writes down what was changed here. Whatever another copy of the game has changed meanwhile stays as that one left it.</summary>
+    public void Save()
+    {
+        try
+        {
+            Directory.CreateDirectory(Dir); Copies.Alternate("settings", () =>
+            {
+                var now = Now(); var was = _was ?? new Settings().Now(); JsonObject on; try { on = JsonNode.Parse(Read()) as JsonObject ?? now; } catch { on = null; } if (on == null) on = Now(); else foreach (var (k, v) in now) if (!on.ContainsKey(k) || !JsonNode.DeepEquals(v, was[k])) on[k] = v?.DeepClone();
+                var tmp = $"{Paper}.{Environment.ProcessId}.tmp"; File.WriteAllText(tmp, on.ToJsonString()); File.Move(tmp, Paper, true); _was = now;
+            });
+        }
+        catch { }
+    }
 }
 
 /// <summary>The person at the keyboard: what their hands do, and what is printed over the picture.</summary>
@@ -36,9 +53,9 @@ public sealed partial class App
 
     public void Play(int w, int h)
     {
-        Set = Settings.Load(); Heed(); if (Set.Splash) Unfold(w, h); else { Start(w, h, false, true); if (Set.Full) Fullscreen(true); Ready(); Dress(); _sound = new Sound(); Pen(); Make(Random.Shared.Next(1, 999999), World.Least, false); At = Stage.Title; _imprint = true; } if (!Set.VSync) Dev.MarkSwapchainDirty(); Dev.VSync = Set.VSync; R.Shadows = Set.Shadows; R.Mirrors = Set.Mirrors; if (R.Scale != Set.Detail) { R.Scale = Set.Detail; Dev.Device.WaitIdle(); R.Resize(); }
+        _ = Copies.Number; Set = Settings.Load(); Heed(); if (Set.Splash) Unfold(w, h); else { Start(w, h, false, true); if (Set.Full) Fullscreen(true); Ready(); Dress(); _sound = new Sound(); Pen(); Make(Random.Shared.Next(1, 999999), World.Least, false); At = Stage.Title; _imprint = true; } if (!Set.VSync) Dev.MarkSwapchainDirty(); Dev.VSync = Set.VSync; R.Shadows = Set.Shadows; R.Mirrors = Set.Mirrors; Shine(); if (R.Scale != Set.Detail) { R.Scale = Set.Detail; Dev.Device.WaitIdle(); R.Resize(); }
         while (!Win.ShouldClose && !_quit) Turn(Hands, Screen);
-        _gated?.CloseGate(); KeepNow(); var ours = _visit == null; _ = Part(); if (ours && At == Stage.Play && W.Player.Alive) Keep("autosave"); Set.Save(); _sound?.Dispose(); _pen?.Dispose(); Dev.Device.WaitIdle(); Environment.Exit(0);
+        _gated?.CloseGate(); KeepNow(); var ours = _visit == null; _ = Part(); if (ours && At == Stage.Play && W.Player.Alive) Keep(Copies.Autosave); Set.Save(); _sound?.Dispose(); _pen?.Dispose(); R.Settle(); Dev.Device.WaitIdle(); Environment.Exit(0);
     }
     /// <summary>What a report says about the game, and how the world is saved when it goes down. Names no accounts and no keys.</summary>
     void Heed()
@@ -53,7 +70,7 @@ public sealed partial class App
     }
     void Fullscreen(bool on) { if (_dry) return; var m = Glfw.PrimaryMonitor; var v = m.VideoMode; if (on) Win.SetFullscreen(m, new int2(v.Width, v.Height), v.RefreshRate); else Win.SetWindowed(new int2(v.Width / 10, v.Height / 10), new int2(v.Width * 8 / 10, v.Height * 8 / 10)); Dev?.MarkSwapchainDirty(); }
 
-    void Step(World w) { if (_pen != null) { w.Narrator = _pen; _pen.NotesDir = NotesDir(w); } Enter(w); At = Stage.Play; Page = Leaf.None; Speed = 1; Scene.Free = false; Scene.ZoomTo = 14; Scene.YawTo = Scene.Yaw = -MathF.PI / 4; _inTown = null; _goal = null; DropMaps(); _stageT = 0; }
+    void Step(World w) { if (_pen != null) { w.Narrator = _pen; _pen.NotesDir = NotesDir(w); } Enter(w); At = Stage.Play; Page = Leaf.None; Speed = 1; Scene.Free = false; Scene.ZoomTo = 14; Scene.YawTo = Scene.Yaw = -MathF.PI / 4; _inTown = null; _goal = null; DropMaps(); _stageT = 0; Tally.Sweep(); }
     string Keep(string name) { try { _saving?.Wait(); var d = W.Pack(); var f = SaveFile(name); Directory.CreateDirectory(Path.GetDirectoryName(f)!); World.WriteSave(f, d); return null; } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return "Could not write the save: " + e.Message; } }
     void Open(string file)
     {
@@ -67,9 +84,9 @@ public sealed partial class App
     string _keepAs, _asked;
     void KeepAs(string name) { if (_visit != null) { Say("Only the host can write this world down. Your things wait here for you."); return; } if (_saving != null || _moment != null) { _asked = name; return; } _keepAs = name; KeepQuietly(); }
     /// <summary>Sees a save through that is only half written down, before the world it is of goes away.</summary>
-    void KeepNow() { if (_moment != null) { while (_moment.More()) { } if (_saving is { } s) s.Wait(); _saving = null; KeepQuietly(); } _saving?.Wait(); if (_asked is { } name && W != null) Keep(name); _asked = _keepAs = null; }
+    void KeepNow() { if (_moment != null) { while (_moment.More()) { } if (_saving is { } s) s.Wait(); _saving = null; KeepQuietly(); } _saving?.Wait(); if (_asked is { } name && W != null) Keep(Copies.Named(name, SaveFile)); _asked = _keepAs = null; }
     static string SaveFile(string name) => Path.Combine(Settings.Dir, "saves", string.Concat(name.Where(c => char.IsLetterOrDigit(c) || c is ' ' or ',' or '-')) + ".howdy");
-    void KeepQuietly() { if (_saving != null || _visit != null) return; if (_moment == null) { _moment = W.Hold(); return; } var h = _moment; var file = SaveFile(_keepAs ?? "autosave"); _moment = null; _saving = Task.Run(() => { try { Directory.CreateDirectory(Path.GetDirectoryName(file)!); var parts = h.Write(); World.WriteSave(file, World.Squeeze(parts)); return null; } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return "Could not write the save: " + e.Message; } }); }
+    void KeepQuietly() { if (_saving != null || _visit != null) return; if (_moment == null) { _moment = W.Hold(); return; } var h = _moment; var file = SaveFile(_keepAs is { } asked ? Copies.Named(asked, SaveFile) : Copies.Autosave); _moment = null; _saving = Task.Run(() => { try { Directory.CreateDirectory(Path.GetDirectoryName(file)!); var parts = h.Write(); World.WriteSave(file, World.Squeeze(parts)); return null; } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return "Could not write the save: " + e.Message; } }); }
     static FileInfo[] Saves() { var d = new DirectoryInfo(Path.Combine(Settings.Dir, "saves")); return d.Exists ? d.GetFiles("*.howdy").OrderByDescending(f => f.LastWriteTime).ToArray() : []; }
     void Say(string s, float secs = 5) { _note = s; _noteT = secs; }
 

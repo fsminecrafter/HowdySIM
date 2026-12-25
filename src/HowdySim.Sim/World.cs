@@ -81,6 +81,7 @@ public sealed partial class World
 
     void Hourly(int hour)
     {
+        TidySheets();
         Later("weather", HourWeather); for (var k = 0; k < Patches.Count; k += 500) { var from = k; var last = k + 500 >= Patches.Count; Later("weather", () => HourGround(from, last ? int.MaxValue : from + 500)); } Later("ecology", HourEcology); HourTradeSteps(hour); Later("towns", () => HourTowns(hour)); Later("gangs", () => HourGangs(hour)); Later("fate", () => HourFate(hour)); Later("stories", () => { HourVows(); HourFavours(hour); HourYarns(hour); }); Later("law", () => HourLaw(hour)); Later("social", () => HourSocial(hour)); Later("crowds", () => HourCrowds(hour)); foreach (var _ in Everyone()) if (Me.Orders.Count > 0) TickOrders(); Later("missing", FindMissing); Later("wire", () => HourWire(hour)); Later("post", () => HourPost(hour)); Later("stages", () => HourStages(hour)); Later("favors", HourFavors);
     }
 

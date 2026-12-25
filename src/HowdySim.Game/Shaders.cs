@@ -23,6 +23,8 @@ layout(set=0,binding=0) uniform F {
   vec4 FogCol;
   vec4 Misc;                                     // light count, shadow texel in metres, cloud drift x, y
   vec4 LP[64]; vec4 LC[64];
+  uvec4 LT[720];                                 // which of them reach each square of the picture: 48 across, 30 down, two squares to a vector
+  vec4 Rt; mat4 Old; vec4 Rn; uvec4 Rs[2];      // which light goes by rays: lamps, sun, mirrors, bounced; the last picture's view; number of the picture, whether there was one before, metres a dot, width of the sun
 };
 layout(set=0,binding=1) uniform sampler2DShadow ShadowT;
 layout(set=0,binding=2) uniform sampler2D HeightT;
@@ -65,13 +67,56 @@ float shadowAt(vec3 wp, vec3 n) {
   for (int i = 0; i < 4; i++) { vec2 o = vec2(i & 1, i >> 1) * 1.5 - 0.75; r += texture(ShadowT, vec3(c.xy + o * t, c.z - 0.0004)); }
   return r * 0.25;
 }
+#ifdef RAYS
+layout(set=1,binding=0) uniform accelerationStructureEXT Things;
+layout(set=1,binding=1) uniform sampler2D LitT;
+layout(set=1,binding=2) uniform sampler2D GlowT; // light that came by way of something else, and how much of the sky is open
+layout(buffer_reference, std430, buffer_reference_align=4) readonly buffer Words { uint w[]; };
+bool blocked(vec3 o, vec3 d, float far, uint mask) { rayQueryEXT q; rayQueryInitializeEXT(q, Things, gl_RayFlagsTerminateOnFirstHitEXT | gl_RayFlagsOpaqueEXT, mask, o, 0.0, d, far); while (rayQueryProceedEXT(q)) { } return rayQueryGetIntersectionTypeEXT(q, true) != gl_RayQueryCommittedIntersectionNoneEXT; }
+#endif
+float sunAt(vec3 wp, vec3 n) {
+#ifdef THROUGH
+  if (Rt.y > 0.5) { vec3 f = dot(n, Fwd.xyz) > 0.0 ? -n : n; return blocked(wp + f * 0.02 - Fwd.xyz * 0.01, SunDir.xyz, 160.0, 1u) ? 0.0 : 1.0; }
+#elif defined(RAYS)
+  if (Rt.y > 0.5) return texelFetch(LitT, ivec2(gl_FragCoord.xy), 0).g;
+#endif
+  return shadowAt(wp, n);
+}
+// how much of the light of all the lamps near here gets here
+float lampsAt() {
+#if defined(RAYS) && !defined(THROUGH)
+  if (Rt.x > 0.5) return texelFetch(LitT, ivec2(gl_FragCoord.xy), 0).r;
+#endif
+  return 1.0;
+}
+#ifdef RAYS
+vec4 glow() { return Rt.w > 0.5 ? texelFetch(GlowT, ivec2(gl_FragCoord.xy), 0) : vec4(0, 0, 0, 1); }
+// what a surface somewhere sends back of the light that falls on it. Works anywhere, on the picture or off it
+vec3 sent(vec3 at, vec3 n, vec3 c, bool all_) {
+  vec3 L = mix(GndCol.rgb, SkyCol.rgb, n.z * 0.5 + 0.5) * 0.8; float d = dot(n, SunDir.xyz); if (d > 0.0 && SunCol.r + SunCol.g > 0.01) { float sh = cloudShade(at.xy); if (sh > 0.05 && !blocked(at + n * 0.03, SunDir.xyz, 160.0, 1u)) L += SunCol.rgb * d * sh; }
+  uvec2 near; if (all_) near = uvec2(Misc.x > 31.5 ? 0xFFFFFFFFu : (1u << uint(Misc.x)) - 1u, Misc.x > 63.5 ? 0xFFFFFFFFu : Misc.x > 32.5 ? (1u << uint(Misc.x - 32.0)) - 1u : 0u); else { vec4 q = VP * vec4(at, 1); ivec2 t = clamp(ivec2((q.xy * 0.5 + 0.5) * vec2(48, 30)), ivec2(0), ivec2(47, 29)); int k = t.y * 48 + t.x; uvec4 w = LT[k >> 1]; near = (k & 1) == 0 ? w.xy : w.zw; }
+  while ((near.x | near.y) != 0u) { int i; if (near.x != 0u) { i = findLSB(near.x); near.x &= near.x - 1u; } else { i = 32 + findLSB(near.y); near.y &= near.y - 1u; } vec3 v = LP[i].xyz - at; float q = dot(v, v), rr = LP[i].w * LP[i].w; if (q > rr) continue; float l = sqrt(q), a = 1.0 - q / rr; L += LC[i].rgb * a * a * sat(dot(n, v / max(l, 0.05)) * 0.8 + 0.2) / (0.5 + l * 0.22); }
+  return c * L;
+}
+// the nearest thing along a ray: its colour as lit, and how far off; less than nothing if there is none
+vec4 met(vec3 o, vec3 d, float far, bool all_) {
+  rayQueryEXT q; rayQueryInitializeEXT(q, Things, gl_RayFlagsOpaqueEXT, 4u, o, 0.0, d, far); while (rayQueryProceedEXT(q)) { } if (rayQueryGetIntersectionTypeEXT(q, true) == gl_RayQueryCommittedIntersectionNoneEXT) return vec4(0, 0, 0, -1);
+  float t = rayQueryGetIntersectionTEXT(q, true); Words list = Words(Rs[0].xy); int k = rayQueryGetIntersectionInstanceCustomIndexEXT(q, true) * 8; Words vb = Words(uvec2(list.w[k], list.w[k + 1])), ib = Words(uvec2(list.w[k + 2], list.w[k + 3])); uint v = ib.w[list.w[k + 6] + uint(rayQueryGetIntersectionPrimitiveIndexEXT(q, true)) * 3u] * 5u;
+  vec3 n = unpackSnorm4x8(vb.w[v + 3u]).xyz; n = normalize(mat3(rayQueryGetIntersectionObjectToWorldEXT(q, true)) * n); if (dot(n, d) > 0.0) n = -n; vec4 c = unpackUnorm4x8(vb.w[v + 4u]); int m = int(c.a * 255.0 + 0.5); vec3 a = lin(c.rgb) * lin(unpackUnorm4x8(list.w[k + 4]).rgb); float lit = uintBitsToFloat(list.w[k + 5]);
+  if (m == 8) return vec4(lin(vec3(0.16, 0.19, 0.22)) * 0.4 + SkyCol.rgb * 0.35 + vec3(1.0, 0.60, 0.24) * max(lit, 0.0) * 2.2, t); if (m == 9 || m == 18) return vec4(a * max(lit, 0.0) * 3.0, t); if (m == 10) a *= 0.9;
+  return vec4(sent(o + d * t, n, a * 0.92, all_), t);
+}
+#endif
+uvec2 lamps() { ivec2 t = clamp(ivec2(gl_FragCoord.xy * Scr.zw * vec2(48, 30)), ivec2(0), ivec2(47, 29)); int k = t.y * 48 + t.x; uvec4 w = LT[k >> 1]; return (k & 1) == 0 ? w.xy : w.zw; }
 vec3 shade(vec3 alb, vec3 n, vec3 wp, float gloss, float ao) {
-  float sh = shadowAt(wp, n) * cloudShade(wp.xy), dim = 1.0; if (Ply.w > 1.5 && wp.x > Box.x && wp.x < Box.z && wp.y > Box.y && wp.y < Box.w) { sh = 0.0; dim = 0.0; } // under the rock no sky reaches
+  float sh = sunAt(wp, n) * cloudShade(wp.xy), dim = 1.0; if (Ply.w > 1.5 && wp.x > Box.x && wp.x < Box.z && wp.y > Box.y && wp.y < Box.w) { sh = 0.0; dim = 0.0; } // under the rock no sky reaches
   float d = dot(n, SunDir.xyz); float k = mix(sat(d), smoothstep(0.0, 0.38, d), 0.4);
   vec3 L = SunCol.rgb * k * sh + mix(mix(vec3(0.030, 0.027, 0.026), GndCol.rgb, dim), mix(vec3(0.045, 0.044, 0.048), SkyCol.rgb, dim), n.z * 0.5 + 0.5) * ao;
+#if defined(RAYS) && !defined(THROUGH)
+  { vec4 g = glow(); L = L * mix(1.0, mix(0.50, 1.0, g.a), dim) + g.rgb * 1.5 * ao; }
+#endif
   vec3 spec = vec3(0); vec3 h = normalize(SunDir.xyz - Fwd.xyz); if (gloss > 0.0) spec += SunCol.rgb * pow(sat(dot(n, h)), 48.0) * gloss * sh;
-  int cnt = int(Misc.x);
-  for (int i = 0; i < cnt; i++) { vec3 v = LP[i].xyz - wp; float r = LP[i].w; float q = dot(v, v); if (q > r * r) continue; float dist = sqrt(q); float a = 1.0 - q / (r * r); a *= a; vec3 l = v / max(dist, 0.05); float nl = sat(dot(n, l) * 0.6 + 0.4); L += LC[i].rgb * a * nl / (0.5 + dist * 0.22); }
+  float open = lampsAt(); uvec2 near = lamps(); while ((near.x | near.y) != 0u) { int i; if (near.x != 0u) { i = findLSB(near.x); near.x &= near.x - 1u; } else { i = 32 + findLSB(near.y); near.y &= near.y - 1u; } vec3 v = LP[i].xyz - wp; float r = LP[i].w; float q = dot(v, v); if (q > r * r) continue; float dist = sqrt(q); float a = 1.0 - q / (r * r); a *= a; vec3 l = v / max(dist, 0.05); float nl = sat(dot(n, l) * 0.6 + 0.4); L += LC[i].rgb * a * nl / (0.5 + dist * 0.22) * (LC[i].w < 0.0 ? 1.0 : open); }
   L += vec3(0.75, 0.8, 1.0) * Wet.w * (0.6 + 0.4 * n.z) * dim;
   return alb * L + spec;
 }
@@ -99,7 +144,94 @@ void main() {
   float jolt = Up.w > 0.5 ? (h1(vec2(dot(N.xyz, vec3(17.1, 31.7, 57.3)) + Up.w * 13.7, dot(C, vec4(91.3, 47.9, 23.1, 61.7)) + fract(M0.w) * 7.0 + fract(M1.w) * 3.0)) - 0.5) * 0.0001 : 0.0;
   if (pc.A.x > 0.5) { gl_Position = SVP * vec4(wp, 1); return; }
   precise vec4 at = VP * vec4(Eye.xyz, 1) + VP * vec4(wp - Eye.xyz, 0); at.z -= (N.w * 127.0 * 0.0005 + jolt - (dot(wn, Fwd.xyz) > 0.0 ? 0.001 : 0.0)) / (2.0 * Fwd.w); // the far side of a thing lies a hair deeper, so it never shows along its outline
+  if (pc.A.w > 0.5 && (X.y < 0.999 || m == 10)) at = vec4(0, 0, -1, 1); // whatever may let something through cannot be laid down beforehand
   gl_Position = at; // measured from the middle of the picture, where the numbers are small and exact
+}
+""";
+
+    /// <summary>With rays: only where things are and which way they face. Red says that it is a leaf, which stands a little off from where the rays think it is.</summary>
+    public const string FirstFs = Common + """
+layout(location=0) in vec3 wp; layout(location=1) in vec3 wn; layout(location=2) in vec4 col; layout(location=3) in vec3 lp; layout(location=4) flat in vec3 ln; layout(location=5) flat in vec4 xi;
+layout(location=0) out vec4 o0; layout(location=1) out vec4 o1;
+void main() {
+  int m = int(col.a + 0.5);
+  if (xi.y < 0.999) { vec2 g = mod(floor(gl_FragCoord.xy), 4.0); float bay = fract((g.x * 5.0 + g.y * 7.0 + floor(g.x / 2.0) * 3.0) / 16.0); if (bay >= xi.y) discard; }
+  if (m == 10) { vec3 dp = wp - (Ply.xyz + vec3(0, 0, 0.9)); float near = -dot(dp, Fwd.xyz); if (near > 1.2) { float dx = dot(dp, Right.xyz), dy = dot(dp, Up.xyz); float r = length(vec2(dx, dy)); float k = smoothstep(1.6, 4.2, r); vec2 g = mod(floor(gl_FragCoord.xy), 4.0); float bay = fract((g.x * 5.0 + g.y * 7.0 + floor(g.x / 2.0) * 3.0 + 0.5) / 16.0); if (bay > k * 0.9 + 0.08) discard; } }
+  o0 = vec4(m == 10 ? 1.0 : m == 16 ? 0.5 : 0.0, 0, 0, 1); o1 = vec4((m == 16 ? vec3(0, 0, 1) : normalize(wn)) * 0.5 + 0.5, 1);
+}
+""";
+    public const string FirstLandFs = Common + """
+layout(location=0) in vec3 wp; layout(location=0) out vec4 o0; layout(location=1) out vec4 o1;
+void main() { vec2 uv = (wp.xy + 0.5) / S; float e = 1.0 / S; o0 = vec4(0, 0, 0, 1); o1 = vec4(normalize(vec3(textureLod(HeightT, uv - vec2(e, 0), 0.0).r - textureLod(HeightT, uv + vec2(e, 0), 0.0).r, textureLod(HeightT, uv - vec2(0, e), 0.0).r - textureLod(HeightT, uv + vec2(0, e), 0.0).r, 2.0)) * 0.5 + 0.5, 1); }
+""";
+
+    const string Dots = """
+layout(location=0) in vec2 uv;
+float far(vec2 u) { return (textureLod(DepthT, u, 0.0).r - 0.5) * 2.0 * Fwd.w; }
+vec3 spot(vec2 u, float d) { vec2 q = vec2(u.x * 2.0 - 1.0, 1.0 - u.y * 2.0); return Eye.xyz + Right.xyz * q.x * Eye.w * Scr.x * Scr.w + Up.xyz * q.y * Eye.w + Fwd.xyz * d; }
+// chance without clumps: neighbours get numbers far apart, and so does the same dot in the next picture
+float luck(float k) { vec2 p = gl_FragCoord.xy + 5.588238 * mod(Rn.x, 64.0) + k * vec2(47.0, 17.0); return fract(52.9829189 * fract(dot(p, vec2(0.06711056, 0.00583715)))); }
+""";
+    /// <summary>One ray to the sun and one to a lamp for every dot. Which lamp is left to chance, the brighter here the likelier, so that on average it comes out right.</summary>
+    public const string TraceFs = Common + Light + Dots + """
+layout(location=0) out vec4 o0;
+void main() {
+  float d = far(uv); o0 = vec4(1); if (d > Fwd.w * 0.999) return; vec3 wp = spot(uv, d), n = normalize(textureLod(NormalT, uv, 0.0).xyz * 2.0 - 1.0); float soft = texelFetch(ColorT, ivec2(gl_FragCoord.xy), 0).r;
+  vec3 f = dot(n, Fwd.xyz) > 0.0 ? -n : n; vec3 o = wp + f * (0.012 + Rn.z * 0.6 + (soft > 0.9 ? 0.22 : 0.0)) - Fwd.xyz * 0.01; float a = luck(1.0) * 6.2832, r = sqrt(luck(2.0));
+  if (Rt.y > 0.5 && !(Ply.w > 1.5 && wp.x > Box.x && wp.x < Box.z && wp.y > Box.y && wp.y < Box.w)) { vec3 t = normalize(cross(SunDir.xyz, abs(SunDir.z) > 0.9 ? vec3(1, 0, 0) : vec3(0, 0, 1))), b = cross(SunDir.xyz, t); vec3 s = normalize(SunDir.xyz + (t * cos(a) + b * sin(a)) * r * Rn.w); o0.g = dot(n, SunDir.xyz) > 0.0 && blocked(o, s, 160.0, 1u) ? 0.0 : 1.0; }
+  if (Rt.x > 0.5) {
+    float sum = 0.0, xi = luck(3.0); int pick = -1; uvec2 near = lamps();
+    while ((near.x | near.y) != 0u) { int i; if (near.x != 0u) { i = findLSB(near.x); near.x &= near.x - 1u; } else { i = 32 + findLSB(near.y); near.y &= near.y - 1u; } if (LC[i].w < 0.0) continue; vec3 v = LP[i].xyz - wp; float q = dot(v, v), rr = LP[i].w * LP[i].w; if (q > rr) continue; float dist = sqrt(q), k = 1.0 - q / rr; float w = dot(LC[i].rgb, vec3(0.3, 0.6, 0.1)) * k * k * sat(dot(n, v / max(dist, 0.05)) * 0.6 + 0.4) / (0.5 + dist * 0.22); if (w <= 0.0) continue; sum += w; float p = w / sum; if (xi < p) { pick = i; xi /= p; } else xi = (xi - p) / (1.0 - p); }
+    if (pick >= 0) { float z = luck(4.0) * 2.0 - 1.0, c = luck(5.0) * 6.2832; vec3 v = LP[pick].xyz + vec3(sqrt(1.0 - z * z) * vec2(cos(c), sin(c)), z) * 0.09 - o; float l = length(v); float gap = LC[pick].w; if (l > gap + 0.03 && blocked(o, v / l, l - gap, 2u)) o0.r = 0.0; } }
+}
+""";
+    /// <summary>Light by way of something else: from every fourth dot one ray goes off anywhere, and brings back what the thing it meets is lit with. Those that meet nothing say how open the sky is.</summary>
+    public const string BounceFs = Common + Light + Dots + """
+layout(location=0) out vec4 o0;
+void main() {
+  float d = far(uv); o0 = vec4(0, 0, 0, 1); if (d > Fwd.w * 0.999) return; vec3 wp = spot(uv, d), n = normalize(textureLod(NormalT, uv, 0.0).xyz * 2.0 - 1.0); float soft = textureLod(ColorT, uv, 0.0).r; if (dot(n, Fwd.xyz) > 0.0) n = -n;
+  float a = luck(11.0) * 6.2832, z = luck(12.0), r = sqrt(z); vec3 t = normalize(cross(n, abs(n.z) > 0.9 ? vec3(1, 0, 0) : vec3(0, 0, 1))), b = cross(n, t); vec3 go = normalize((t * cos(a) + b * sin(a)) * r + n * sqrt(1.0 - z)), o = wp + n * (0.015 + Rn.z * 0.7 + (soft > 0.9 ? 0.25 : 0.0)); const float L = 24.0;
+  vec4 g = met(o, go, L, false); float dg = 1e9;
+  if (go.z < -0.02) { float h = textureLod(HeightT, (wp.xy + 0.5) / S, 0.0).r; dg = (h - o.z) / go.z; if (dg > 0.0 && dg < L) { vec2 p = o.xy + go.xy * dg; h = textureLod(HeightT, (p + 0.5) / S, 0.0).r; dg = (h - o.z) / go.z; } if (dg <= 0.05) dg = 1e9; }
+  if (dg < L && (g.w < 0.0 || dg < g.w)) { vec3 p = o + go * dg; vec4 co = textureLod(CoarseT, p.xy / S, 0.0); int pv = int(texelFetch(CtlT, ivec2(floor(p.xy)) & 1023, 0).b * 255.0 + 0.5); vec3 c = pv == 2 || pv == 6 ? vec3(0.27, 0.23, 0.19) : mix(vec3(0.32, 0.22, 0.12), vec3(0.20, 0.23, 0.08), sat(co.r)); c = mix(c, vec3(0.8, 0.85, 0.9), smoothstep(0.1, 0.5, co.b)); g = vec4(sent(p, vec3(0, 0, 1), c, false), dg); }
+  if (g.w > 0.0) o0 = vec4(min(g.rgb, vec3(3.0)), smoothstep(3.0, L, g.w) * 0.8);
+}
+""";
+    public const string BounceGatherFs = Common + Light + Dots + """
+layout(set=1,binding=3) uniform sampler2D OldT; layout(set=1,binding=4) uniform sampler2D CountT; layout(location=0) out vec4 o0; layout(location=1) out vec4 o1;
+void main() {
+  ivec2 at = ivec2(gl_FragCoord.xy), most = textureSize(LitT, 0) - 1; float d = far(uv); vec4 m = vec4(0), mm = vec4(0), here = texelFetch(LitT, at, 0); for (int y = -2; y <= 2; y++) for (int x = -2; x <= 2; x++) { vec4 c = texelFetch(LitT, clamp(at + ivec2(x, y) * 2, ivec2(0), most), 0); m += c; mm += c * c; } m /= 25.0; vec4 dev = sqrt(max(mm / 25.0 - m * m, vec4(0)));
+  float n = 1.0; vec4 c = mix(here, m, 0.5), q = Old * vec4(spot(uv, d), 1); vec2 u = q.xy * 0.5 + 0.5;
+  if (Rn.y > 0.5 && u.x > 0.0 && u.y > 0.0 && u.x < 1.0 && u.y < 1.0) { vec2 k = textureLod(CountT, u, 0.0).rg; if (abs(k.y - (q.z - 0.5) * 2.0 * Fwd.w) < 0.35 + Rn.z * 4.0) { n = min(k.x + 1.0, 40.0); c = mix(clamp(textureLod(OldT, u, 0.0), m - dev * 1.2 - 0.01, m + dev * 1.2 + 0.01), here, 1.0 / n); } }
+  o0 = c; o1 = vec4(n, d, 0, 0);
+}
+""";
+    /// <summary>Spreads what was gathered along the surfaces. The last time it runs it also goes from the small picture to the full one.</summary>
+    public const string BounceSmoothFs = Common + Light + Dots + """
+layout(location=0) out vec4 o0;
+void main() {
+  vec2 size = vec2(textureSize(LitT, 0)); float d = far(uv); vec3 n = textureLod(NormalT, uv, 0.0).xyz * 2.0 - 1.0; vec4 sum = vec4(0); float wt = 0.0, rot = luck(21.0 + pc.A.x) * 6.2832, mp = Rn.z * Scr.y / size.y; ivec2 mid = ivec2(floor(uv * size)), most = ivec2(size) - 1;
+  for (int i = 0; i < 14; i++) { float a = rot + float(i) * 2.39996, r = sqrt(float(i) / 14.0) * pc.A.x; ivec2 k = clamp(mid + ivec2(round(vec2(cos(a), sin(a)) * r)), ivec2(0), most); vec2 u = (vec2(k) + 0.5) / size; vec3 nq = textureLod(NormalT, u, 0.0).xyz * 2.0 - 1.0; vec2 o = (u - uv) * Scr.xy * Rn.z; vec3 v = Right.xyz * o.x - Up.xyz * o.y + Fwd.xyz * (far(u) - d); float w = exp(-abs(dot(v, n)) / (0.03 + mp)) * pow(sat(dot(n, nq)), 8.0) + 1e-5; sum += texelFetch(LitT, k, 0) * w; wt += w; }
+  o0 = sum / wt;
+}
+""";
+    /// <summary>Lays this picture's speckles over those of the pictures before, as long as they are about the same spot and do not contradict what is around.</summary>
+    public const string GatherFs = Common + Light + Dots + """
+layout(set=1,binding=3) uniform sampler2D PastT; layout(location=0) out vec4 o0;
+void main() {
+  ivec2 at = ivec2(gl_FragCoord.xy), most = ivec2(Scr.xy) - 1; float d = far(uv); vec2 m = vec2(0), mm = vec2(0), here = texelFetch(LitT, at, 0).rg; for (int y = -2; y <= 2; y++) for (int x = -2; x <= 2; x++) { vec2 c = texelFetch(LitT, clamp(at + ivec2(x, y), ivec2(0), most), 0).rg; m += c; mm += c * c; } m /= 25.0; vec2 dev = sqrt(max(mm / 25.0 - m * m, 0.0));
+  float n = 1.0; vec2 c = here; vec3 wp = spot(uv, d); vec4 q = Old * vec4(wp, 1); vec2 u = vec2(q.x * 0.5 + 0.5, q.y * 0.5 + 0.5);
+  if (Rn.y > 0.5 && u.x > 0.0 && u.y > 0.0 && u.x < 1.0 && u.y < 1.0) { vec4 h = textureLod(PastT, u, 0.0); float was = (q.z - 0.5) * 2.0 * Fwd.w; if (abs(h.w - was) < 0.25 + Rn.z * 2.0) { n = min(h.z + 1.0, 24.0); vec2 keep = clamp(h.rg, m - dev * 1.3 - 0.02, m + dev * 1.3 + 0.02); c = mix(keep, here, 1.0 / n); } }
+  o0 = vec4(c, n, d);
+}
+""";
+    /// <summary>Smooths along surfaces, never across an edge, and the less the longer a spot has been watched.</summary>
+    public const string SmoothFs = Common + Light + Dots + """
+layout(set=1,binding=3) uniform sampler2D PastT; layout(location=0) out vec4 o0;
+void main() {
+  ivec2 at = ivec2(gl_FragCoord.xy), most = ivec2(Scr.xy) - 1; vec4 c = texelFetch(LitT, at, 0); float d = far(uv); vec3 n = textureLod(NormalT, uv, 0.0).xyz * 2.0 - 1.0; float seen = pc.A.y > 0.5 ? texelFetch(PastT, at, 0).z : c.z; vec2 sum = c.rg; vec2 wt = vec2(1); float rot = luck(7.0 + pc.A.x) * 6.2832, wide = pc.A.x * mix(3.4, 1.6, sat(seen / 16.0)), sharp = mix(1.2, 5.0, sat(seen / 16.0));
+  for (int i = 0; i < 12; i++) { float a = rot + float(i) * 2.39996, r = sqrt((float(i) + 0.6) / 12.0) * wide * 1.6; ivec2 o = ivec2(round(vec2(cos(a), sin(a)) * r)); ivec2 k = clamp(at + o, ivec2(0), most); vec4 q = texelFetch(LitT, k, 0); float dq = (texelFetch(DepthT, k, 0).r - 0.5) * 2.0 * Fwd.w; vec3 nq = texelFetch(NormalT, k, 0).xyz * 2.0 - 1.0; vec3 v = (Right.xyz * float(o.x) - Up.xyz * float(o.y)) * Rn.z + Fwd.xyz * (dq - d); float w = exp(-abs(dot(v, n)) / (0.02 + Rn.z)) * pow(sat(dot(n, nq)), 12.0); vec2 e = (q.rg - c.rg) * sharp; vec2 ww = w * exp(-e * e); sum += q.rg * ww; wt += ww; }
+  o0 = vec4(sum / wt, seen / 32.0, 1);
 }
 """;
 
@@ -239,9 +371,9 @@ void main() {
   vec2 fl = vec2(0.10, 1.0) * t * 0.55; float a = fb(p * 0.55 - fl * 0.5), b = fb(p * 1.6 + vec2(t * 0.11, -t * 0.62)); vec2 g = vec2(fb(p * 1.2 - fl + 0.35) - fb(p * 1.2 - fl - 0.35), a - b) * 0.55 * (1.0 + Wind.z * 0.1);
   if (Wet.x > 0.03) { vec2 id = floor(p * 1.6); vec2 r = fract(p * 1.6) - h2(id); float ph = fract(t * 1.2 + h1(id)); float l = length(r); g += normalize(r + 1e-3) * sin((l - ph) * 30.0) * smoothstep(0.25, 0.0, abs(l - ph * 0.8)) * 0.35 * Wet.x; }
   vec3 n = normalize(vec3(g, 1)); float fres = (0.10 + 0.55 * pow(1.0 - sat(dot(-Fwd.xyz, n)), 2.0)) * (Right.w > 0.5 ? 0.75 : 1.0);
-  vec3 deep = mix(lin(vec3(0.42, 0.42, 0.30)), lin(vec3(0.14, 0.25, 0.27)), smoothstep(0.0, 1.3, d)); float sh = shadowAt(wp, vec3(0, 0, 1)) * cloudShade(p);
+  vec3 deep = mix(lin(vec3(0.42, 0.42, 0.30)), lin(vec3(0.14, 0.25, 0.27)), smoothstep(0.0, 1.3, d)); float sh = sunAt(wp, vec3(0, 0, 1)) * cloudShade(p);
   vec3 L = SunCol.rgb * sat(SunDir.z) * sh * 0.8 + SkyCol.rgb; vec3 c = deep * L; c = mix(c, SkyCol.rgb * 1.15 + SunCol.rgb * 0.05, fres); vec3 h = normalize(SunDir.xyz - Fwd.xyz); c += SunCol.rgb * pow(sat(dot(n, h)), 130.0) * 1.4 * sh;
-  for (int i = 0; i < int(Misc.x); i++) { vec3 v = LP[i].xyz - wp; float q = dot(v, v) / (LP[i].w * LP[i].w); if (q < 1.0) { vec3 r = normalize(v); c += LC[i].rgb * (1.0 - q) * (1.0 - q) * (0.05 + 0.6 * pow(sat(dot(n, normalize(r - Fwd.xyz))), 60.0)); } }
+  uvec2 near = lamps(); while ((near.x | near.y) != 0u) { int i; if (near.x != 0u) { i = findLSB(near.x); near.x &= near.x - 1u; } else { i = 32 + findLSB(near.y); near.y &= near.y - 1u; } vec3 v = LP[i].xyz - wp; float q = dot(v, v) / (LP[i].w * LP[i].w); if (q < 1.0) { vec3 r = normalize(v); c += LC[i].rgb * (1.0 - q) * (1.0 - q) * (0.05 + 0.6 * pow(sat(dot(n, normalize(r - Fwd.xyz))), 60.0)); } }
   float foam = smoothstep(0.13, 0.02, d + (a - 0.5) * 0.16) * 0.55 + smoothstep(0.74, 0.8, a) * 0.12; c = mix(c, L * 0.8, foam);
   float ice = smoothstep(0.35, 0.7, textureLod(CoarseT, p / S, 0.0).b); c = mix(c, vec3(0.62, 0.74, 0.82) * L * (0.8 + 0.3 * a), ice * 0.85);
   o0 = vec4(haze(c, wp), sat(0.50 + d * 0.9 + foam + ice));
@@ -349,7 +481,10 @@ void main() {
   for (int i = 0; i < N; i++) { float t = 0.04 + L * pow((float(i) + jit) / float(N), 1.8); vec2 u = uv + du * t; if (u.y < 0.0 || u.x < 0.0 || u.x > 1.0) break; float in_ = d + go.z * t - D(u); if (in_ > 0.03 && in_ < 0.8 + (t - last) * 1.2) { float a = last, b = t; for (int j = 0; j < 5; j++) { float m = (a + b) * 0.5; if (d + go.z * m - D(uv + du * m) > 0.03) b = m; else a = m; } hit = b; break; } last = t; }
   float cl = fb((p + R.xy / max(R.z, 0.2) * 60.0 - Misc.zw) / 34.0); vec3 sky = SkyCol.rgb * mix(0.86, 0.52 + 0.55 * cl, sat(Wind.w * 1.2)) * mix(0.55, 1.0, smoothstep(0.12, 0.40, SkyCol.g)) + SunCol.rgb * 0.02 + vec3(0.75, 0.8, 1.0) * Wet.w * 0.8; sky += SunCol.rgb * pow(sat(dot(R, SunDir.xyz)), 420.0) * 5.0 * (1.0 - sat(Wind.w * 1.3)); if (!river && k < 3.5) sky *= mix(0.86, 0.58, sat(Wet.x * 1.4)); vec3 c = sky;
   c += (SkyCol.rgb + vec3(0.02)) * (n.x + n.y) * (Wet.x > 0.03 && k < 3.5 ? 2.2 : 0.0); float seen = 0.0;
-  if (hit > 0.0) { vec2 u = uv + du * hit; float rim = smoothstep(0.0, 0.07, u.y) * smoothstep(0.0, 0.03, u.x) * smoothstep(0.0, 0.03, 1.0 - u.x) * (1.0 - smoothstep(L * 0.75, L, hit)); c = mix(c, min(textureLod(ColorT, u, 0.0).rgb, vec3(9.0)), rim); seen = rim; }
+#ifdef RAYS
+  if (Rt.z > 0.5) { vec4 g = met(wp + vec3(0, 0, 0.03), R, 60.0, true); if (g.w > 0.0) { c = min(g.rgb, vec3(9.0)); seen = 0.8; } }
+#endif
+  if (hit > 0.0) { vec2 u = uv + du * hit; float rim = smoothstep(0.0, 0.07, u.y) * smoothstep(0.0, 0.03, u.x) * smoothstep(0.0, 0.03, 1.0 - u.x) * (1.0 - smoothstep(L * 0.75, L, hit)); c = mix(c, min(textureLod(ColorT, u, 0.0).rgb, vec3(9.0)), rim); seen = max(seen, rim); }
   if (river) much *= mix(0.30, 1.0, seen);
   // lamps draw long streaks toward whoever looks, on the screen or off it
   float rough = river ? 0.10 : k < 3.5 ? 0.05 + Wet.x * 0.05 : 0.16; vec3 flat_ = reflect(Fwd.xyz, vec3(0, 0, 1)); for (int i = 0; i < int(Misc.x); i++) { vec3 v = LP[i].xyz - wp; float along = dot(v, R); if (along < 0.2 || along > 30.0) continue; vec3 off = v - R * along; float x = dot(off, Right.xyz), y = dot(off, normalize(cross(Right.xyz, flat_))); float wx = 0.05 + along * rough * 0.22, wy = 0.10 + along * rough * 2.6; c += LC[i].rgb * 0.55 * exp(-x * x / (wx * wx) - y * y / (wy * wy)) / (1.0 + along * 0.10); }

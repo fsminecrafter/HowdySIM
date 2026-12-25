@@ -162,7 +162,7 @@ public sealed partial class App
     void DropMaps() { DropSurvey(); _platTown = -1; try { if (_drawing != null) { var (p, small, _) = _drawing.Result; Unbox(p); Unbox(small); } } catch (AggregateException) { } _drawing = null; Take(ref _wide); Take(ref _close); Take(ref _view); _askSpan = 0; _mapZ = MathF.Max(1, World.S / 3000f); }
     void Take(ref Sheet s) { if (s == null) return; var old = s; s = null; Dev.Later(() => { _vk.RemoveTexture(old.Tex); Dev.DestroyImage(old.Img); }); }
     /// <summary>Lays the pixels ready where the card can fetch them. Done by whoever drew the sheet, for ten million bytes take their time.</summary>
-    Vellum Boxed(Vellum p) { p.Px.CopyTo(Dev.Stage(p.Px.Length, out var from)); return p with { Px = null, Box = from, Img = Dev.CreateTexture(p.N, p.N, VkFormat.R8G8B8A8UNorm) }; }
+    unsafe Vellum Boxed(Vellum p) { if (Dev.Packs && p.N % 4 == 0) { Dev.Stage(Etching.Size(p.N), out var box); Etching.Pack(p.Px, p.N, box.Mapped); return p with { Px = null, Box = box, Img = Dev.CreateTexture(p.N, p.N, VkFormat.Bc7UNormBlock) }; } p.Px.CopyTo(Dev.Stage(p.Px.Length, out var from)); return p with { Px = null, Box = from, Img = Dev.CreateTexture(p.N, p.N, VkFormat.R8G8B8A8UNorm) }; }
     void Unbox(Vellum p) { if (p?.Box == null) return; Dev.Destroy(p.Box); Dev.Later(() => Dev.DestroyImage(p.Img)); }
     void Hang(ref Sheet s, Vellum p) { Take(ref s); var img = p.Box != null ? p.Img : Dev.CreateTexture(p.N, p.N, VkFormat.R8G8B8A8UNorm, p.Px); if (p.Box != null) Dev.Fill(img, p.Box); s = new Sheet { Of = p with { Px = null, Box = null, Img = null }, Img = img, Tex = _vk.AddTexture(R.Linear, img.View, VkImageLayout.ShaderReadOnlyOptimal) }; }
 

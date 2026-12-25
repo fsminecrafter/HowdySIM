@@ -20,7 +20,7 @@ sealed record Outline(int S, Chart Land, Vector2[] Rail, (Vector2 at, int role, 
 public sealed partial class App
 {
     /// <summary>Kilometres a side that can be chosen, with the seconds and the megabytes it took to lay one out when this was written.</summary>
-    static readonly (int km, int secs, int mega)[] Sizes = [(2, 5, 700), (3, 5, 700), (4, 6, 800), (6, 7, 800), (8, 8, 900), (12, 9, 1000), (16, 10, 1000), (24, 12, 1100), (32, 14, 1200), (48, 16, 1300), (64, 18, 1500), (100, 21, 1700), (150, 25, 1900), (200, 30, 2100)];
+    static readonly (int km, int secs, int mega)[] Sizes = [(2, 5, 550), (3, 5, 550), (4, 6, 600), (6, 7, 650), (8, 8, 700), (12, 9, 750), (16, 10, 750), (24, 12, 800), (32, 14, 800), (48, 16, 900), (64, 18, 1000), (100, 21, 1100), (150, 25, 1200), (200, 30, 1200)];
     int SizeAt => Math.Max(0, Array.FindLastIndex(Sizes, s => s.km <= Set.LandKm)); int SizeM => Math.Clamp(Sizes[SizeAt].km * 1024, World.Least, World.Most); bool _holdSize;
 
     // ------------------------------------------------------------------ a look at the land before anybody lives there
