@@ -331,9 +331,9 @@ public sealed partial class World
         var t = T(q.Town) ?? NearestTown(q.X, q.Y, out _); switch (about)
         {
             case "person": { var o = ByName(name); if (o == null) return $"You know nobody called {name}."; var r = q.Rels.GetValueOrDefault(o.Id); if (r == null && o.Town != q.Town) return $"You have never met {o.Name}."; return $"{AboutTalk(q, o)} You {(r == null ? "know them only by sight" : r.Like > 0.4f ? "are fond of them" : r.Like < -0.3f ? "cannot stand them" : "neither like nor dislike them much")}."; }
-            case "way": return WayTalk(q, name ?? ""); case "prices": return PriceTalk(t); case "work": return WorkTalk(q, t); case "my_pockets": return $"You have {Goods.Money(q.Money)} and carry {Carried(q)}.";
+            case "way": return WayTalk(q, name ?? ""); case "prices": return PriceTalk(t); case "stock": return Shelves(q, name) is { Length: > 0 } goods ? goods : "You keep no shop and sell nothing."; case "work": return WorkTalk(q, t); case "my_pockets": return $"You have {Goods.Money(q.Money)} and carry {Carried(q)}.";
             case "news": { var l = q.Knows.AsEnumerable().Reverse().Select(i => Events[i]).Where(e => Time - e.Time < 1440 * 30).Take(12).Select(e => $"- {Cal.Date(Cal.Day(e.Time))}: {(e.Masked ? "(nobody knows who did it) " : "")}{e.Text}").ToList(); return l.Count == 0 ? "You have heard nothing lately." : string.Join("\n", l); }
-            default: return "Think about one of: person, way, prices, work, news, my_pockets.";
+            default: return "Think about one of: person, way, prices, stock, work, news, my_pockets.";
         }
     }
     public string RoadReport() { var s = new StringBuilder("Roads:\n"); foreach (var r in Roads) if (Nodes[r.A].Gang < 0 && Nodes[r.B].Gang < 0) s.AppendLine($"{r.Id}: {r.Name}, {Nodes[r.A].Name} to {Nodes[r.B].Name}, {r.Trips} trips so far"); s.AppendLine("Landmarks:"); foreach (var m in Landmarks) s.AppendLine($"{m.Id}: {m.Name}{(m.Written ? "" : " (its story is not written yet)")}. {m.Story}"); return Cut(s); }

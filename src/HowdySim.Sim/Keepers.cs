@@ -21,7 +21,8 @@ public sealed partial class World
     int Hands(Building b) { var n = 0; foreach (var s in b.Biz.Slots) if (Serves(s.Trade) && P(s.Worker) is { Alive: true } p && p.JailUntil <= Time) n++; return n; }
 
     /// <summary>The hours on the door today. An end past 24 means the small hours of the next morning. Equal numbers mean there is nobody to open up.</summary>
-    public (float a, float z) Hours(Building b)
+    public (float a, float z) Hours(Building b) => Hours(b, Day);
+    (float a, float z) Hours(Building b, int day)
     {
         float o = b.Biz.Open, c = b.Biz.Close;
         if (Fronted(b.Kind))
@@ -29,7 +30,7 @@ public sealed partial class World
             var n = Hands(b); if (n == 0) return (0, 0);
             if (n == 1) { if (Roams(b.Kind)) c = o + 5; else if (b.Kind == BKind.Hotel) (o, c) = (6.5f, 21.5f); else if (c - o > 13) { if (c > 24) o = c - 13; else c = o + 13; } }
         }
-        if (RestsSunday(b.Kind) && Cal.IsSunday(Day)) { if (c <= 13) return (0, 0); o = Math.Max(o, 13); } return (o, c);
+        if (RestsSunday(b.Kind) && Cal.IsSunday(day)) { if (c <= 13) return (0, 0); o = Math.Max(o, 13); } return (o, c);
     }
     static bool Within(float h, float a, float z) => z > 24 ? h >= a || h < z - 24 : h >= a && h < z;
 
@@ -77,7 +78,7 @@ public sealed partial class World
     /// <summary>Nobody dawdles over a drink, a stroll or a long sleep while the shop they keep stands empty.</summary>
     void Recall(Person p)
     {
-        if (B(p.Job) is not { Biz.Closed: false } b || !Awaited(b.Kind) || p.FoeUntil > Time || p.Captor >= 0 || p.JailUntil > Time || p.Health < 36 || p.Rest < 0.12f || p.Food < 0.4f && !(p.Food > 0.15f && Meal(p.Inv) != G.Count)) return;
+        if (B(p.Job) is not { Biz.Closed: false } b || !Awaited(b.Kind) || Meetings.Count > 0 && Bespoken(p) is { } m && m.Place != b.Id || p.FoeUntil > Time || p.Captor >= 0 || p.JailUntil > Time || p.Health < 36 || p.Rest < 0.12f || p.Food < 0.4f && !(p.Food > 0.15f && Meal(p.Inv) != G.Count)) return;
         foreach (var s in p.Plan) if (s.K is not (Step.Go or Step.GoIn or Step.Wait or Step.Talk or Step.Drink or Step.EatOut or Step.Buy or Step.Shear) || s.Text is "doctor" or "thaw") return; if (SlotOf(p) is not { } slot || Strikes.Count > 0 && Strikes.ContainsKey(b.Id) || !Needed(p, b, slot)) return;
         p.Path = null; GoWork(p, b, slot);
     }

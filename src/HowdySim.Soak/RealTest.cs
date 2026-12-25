@@ -22,7 +22,7 @@ static class RealTest
     {
         var what = a.FirstOrDefault() ?? "talk"; var model = a.FirstOrDefault(x => x.StartsWith("claude-")) ?? "claude-haiku-5-5"; var most = a.FirstOrDefault(x => x.StartsWith("most=")) is { } m ? int.Parse(m[5..]) : 20; var room = Path.Combine(Path.GetTempPath(), "howdysim-real-test"); Directory.CreateDirectory(room);
         _n = new Storyteller { Code = new ClaudeCode(Path.Combine(room, "room")), Brain = Brain.Of(model), Most = most }; if (what == "pace") { _n.Dispose(); _n = PlanTest.Puppet(); _n.Most = 100000; } await _n.Check(); Tell($"{what}, {model}, at most {most} requests: {_n.Describe()}"); if (_n.State != Pen.Ready) return 1; _w = World.Create(1899, "Cole", "Harlan", false); _w.Narrator = _n; _n.Amount = Amount.Low; Go(9 * 60); Clock.Start();
-        switch (what) { case "talk": await Talk(); break; case "events": await Desk("events"); break; case "lives": await Desk("lives"); break; case "matrix": await Matrix(); break; case "pace": await Pace(a[1]); break; }
+        switch (what) { case "talk": await Talk(); break; case "meet": await Meet(); break; case "events": await Desk("events"); break; case "lives": await Desk("lives"); break; case "matrix": await Matrix(); break; case "pace": await Pace(a[1]); break; }
         Tell($"{_n.Calls} requests in {Clock.Elapsed.TotalSeconds:0} s, {_n.Failed} failed, summed up {_n.Folds} times"); _n.Dispose(); return 0;
     }
 
@@ -32,6 +32,14 @@ static class RealTest
         var t = _w.Towns.OrderByDescending(x => x.Pop).First(); var s = _w.Buildings.First(b => b.Town == t.Id && b.Kind == BKind.Saloon && b.Done); _w.Player.X = s.Front.X; _w.Player.Y = s.Front.Y; _w.Player.In = -1; _w.Live = true; _n.Amount = Enum.Parse<Amount>(amount, true); var from = _w.Time; var hours = new List<int>(); var was = 0; Clock.Restart();
         while (_w.Time - from < 1440 && Clock.Elapsed.TotalSeconds < 200) { if ((_w.Time - from) < Clock.Elapsed.TotalSeconds * 20) { for (var i = 0; i < 10; i++) { _w.Tick(); _w.Fx.Clear(); _w.Toasts.Clear(); var me = _w.Player; me.Food = me.Rest = me.Warm = 1; me.Dry = 0; me.Health = 100; me.X = s.Front.X; me.Y = s.Front.Y; me.In = -1; } } else await Task.Delay(2); _n.Pump(_w); if (_w.Time - from >= (hours.Count + 1) * 60) { hours.Add(_n.Calls - was); was = _n.Calls; } }
         Tell($"  {amount}: {_n.Calls} questions in a day of play, which is 24 minutes; by hours of the day from {Cal.Clock(from)}: {string.Join(" ", hours)}. The desks sat down {_w.Turns.Count} times");
+    }
+
+    /// <summary>A meeting agreed on in plain words, and a question about the shelves.</summary>
+    static async Task Meet()
+    {
+        Quiet(); _n.Amount = Amount.Medium; while (_w.Hour < 14) Go(5); var bar = _w.Buildings.First(b => b.Kind == BKind.Saloon && b.Biz is { Closed: false } && b.Done); var q = _w.People.First(p => p.Alive && !p.IsPlayer && p.Gang < 0 && p.Adult(_w.Day) && p.Town == bar.Town && p.Job != bar.Id && p.JailUntil < _w.Time && p.Driving < 0 && p.Riding < 0 && p.Kind > 0.5f && p.Pose != Pose.Sleep); q.In = bar.Id; q.Level = 0; q.X = bar.DoorIn.X; q.Y = bar.DoorIn.Y; By(q); await Hear(q, null); await Hear(q, "Should we meet at this bar here tonight?"); foreach (var m in _w.Meetings) Tell($"  written down: {_w.P(m.Who).Name}, {m.Spot}, {_w.WhenIs(m.At)}, about {m.About}, {m.State}"); _w.EndTalk();
+        var s = _w.Buildings.First(b => b.Kind == BKind.Store && _w.OpenNow(b) && b.Biz.Slots.Any(x => _w.P(x.Worker) is { Alive: true } p && p.In == b.Id)); var k = s.Biz.Slots.Select(x => _w.P(x.Worker)).First(p => p is { Alive: true } && p.In == s.Id); Tell(_w.Shelves(k)); By(k); await Hear(k, null); await Hear(k, "Have you got flour and nails, how many are left, and what do they cost?");
+        if (_w.Meetings.Count == 0) return; _w.EndTalk(); var t = _w.Meetings[0]; for (var i = 0; i < 700 && t.State is "agreed" or "going"; i++) Go(1); Tell($"  {Cal.Clock(_w.Time)}: {t.State}, {q.Doing}, {(q.In == t.Place ? "at the place" : "not there")}");
     }
 
     static async Task Talk()

@@ -17,7 +17,7 @@ if (args.Length > 0 && args[0] == "poker") return TableTest.Run(args[1..]);
 if (args.Length > 0 && args[0] == "water") return WaterTest.Run(args[1..]);
 if (args.Length > 0 && args[0] is "mail" or "coach" or "jobs") return MailTest.Run(args[0], args[1..]);
 if (args.Length > 0 && args[0] == "mirror") return MirrorTest.Run(args[1..]);
-if (args.Length > 0 && args[0] == "cmd") return CommandTest.Run(args[1..]);
+if (args.Length > 0 && args[0] == "cmd") return CommandTest.Run(args[1..]); if (args.Length > 0 && args[0] == "tryst") return TrystTest.Run(args[1..]);
 if (args.Length > 0 && args[0] == "storm") return StormTest.Run(args[1..]);
 if (args.Length > 0 && args[0] == "real") return await RealTest.Run(args[1..]); if (args.Length > 0 && args[0] == "cards") return CardsTest.Run(); if (args.Length > 0 && args[0] == "story") return StoryTest.Run(args[1..]);
 if (args.Length > 0 && args[0] == "net") return NetTest.Run(args[1..]);

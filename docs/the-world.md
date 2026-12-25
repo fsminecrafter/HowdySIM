@@ -116,13 +116,17 @@ Type into the line above the large map to find a shop, a town, a landmark, a per
 
 ## Friends
 
-A kindness, a gift or a good talk warms somebody to you three times in six hours, and no faster. Offence always counts. The line at the top of a talk shows where you stand, from nemesis through stranger to family or sweetheart.
+A kindness, a gift or a good talk warms somebody to you three times in six hours, and no faster. While Claude writes what people say, talk has no such limit: every good word counts. Offence always counts. The line at the top of a talk shows where you stand, from nemesis through stranger to family or sweetheart.
 
 People do things when asked, if they like you enough: go upstairs and come back, bar the door of a place that is theirs, lend you money out of their own pocket. They remember what you owe them, and grow sour if you do not pay. Say it in your own words, or pick it from the list.
 
 **They remember you.** A gift, a threat, a kept promise or a robbery stays with them, and they bring it up the next time. Their friends and family hear about it too. What each person you know remembers is in the journal under People.
 
 **Your word.** Now and then somebody walks up to you and asks for something they need: medicine, a few loaves, money for the rent. If you agree, it is written down with the day you promised. Hand it over in time and they trust you more. Let the day pass and they will hold it against you. Your open promises are at the top of the People page, and a click shows you the way. All of this works without Claude as well.
+
+**Meet me tonight.** With Claude writing, you can ask somebody to meet you: "Should we meet at this bar here tonight?" If they agree, the place and the hour go into your journal under People and onto the map, and at that hour they really walk there and wait for you. Come, and they trust you more. Leave them sitting, and they remember that too. They can refuse, or offer another hour: they may be at work, the place may be shut, or they may not like you. Something can also keep them, such as a cell or a bullet.
+
+**Shopkeepers know their shelves.** Ask what they have, what it costs or whether they would buy something, and the answer is what is really there. This works without Claude as well.
 
 ## Houses
 

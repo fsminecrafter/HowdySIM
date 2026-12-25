@@ -62,7 +62,7 @@ public sealed partial class World
         _keeper = Environment.CurrentManagedThreadId; Adopt(); using var host = As(_seats[0]); Between(); Time += Dt; foreach (var _ in Everyone()) StayTick(); var t = System.Diagnostics.Stopwatch.GetTimestamp();
         void Lap(int i) { var n = System.Diagnostics.Stopwatch.GetTimestamp(); Prof[i] += n - t; t = n; }
         RebuildGrids(); Lap(0);
-        TickWeather(); TickTempest(); TickTrain(); TickWire(); TickPost(); TickFavors(); if (Spurs.Count > 0 && Due(50)) RailWorks(); Lap(1);
+        TickWeather(); TickTempest(); TickTrain(); TickWire(); TickPost(); TickFavors(); if (Meetings.Count > 0 && Due(10)) TickMeetings(); if (Spurs.Count > 0 && Due(50)) RailWorks(); Lap(1);
         TickPeople(); TickTables(); Gusts(); if ((_seats.Count == 1 ? !Live || Away : Mover() == null) && !_stirred) Stir(Dt); _stirred = false; foreach (var _ in Everyone()) { TickRaid(); Watch(); if (_errand != null) RunErrand(); } Lap(2);
         TickAnimals(); if (Due(5)) TickDroves(); Lap(3);
         TickVehicles(); TickBullets(); if (Due(3)) foreach (var _ in Everyone()) Gather(Player); TickHarm(); foreach (var t0 in Towns) TipBurns(t0, Dt); foreach (var p in _falling) Airborne(p, Dt); _falling.RemoveAll(p => p.Lift <= 0 && p.LiftV == 0); Lap(4);

@@ -74,7 +74,7 @@ public sealed partial class World
 
     void Muster(Building b)
     {
-        if (Shut(b)) return; var on = Games.FindAll(g => g.B == b.Id); var idle = Willing(b, 2, 0.42f); if (idle.Count == 0) return;
+        if (Shut(b)) return; var on = Games.FindAll(g => g.B == b.Id); var idle = Willing(b, 2, 0.42f); if (Meetings.Count > 0) idle.RemoveAll(q => Bespoken(q) != null); if (idle.Count == 0) return;
         foreach (var g in on) if (Array.IndexOf(g.At, -1) >= 0 && idle.Find(q => q.Money >= g.Ante * BuyIn && q.Money < g.Ante * 3000 && !Shuns(q, g)) is { } more && R.Chance(0.5f)) { Beckon(g, more); idle.Remove(more); }
         if (idle.Count < 3 || on.Exists(g => Array.IndexOf(g.At, -1) >= 0) || !R.Chance(0.4f)) return; var ante = AnteFor(b, idle); idle.RemoveAll(q => q.Money < ante * BuyIn); if (idle.Count < 3 || FreeTable(b) is not { } t) return; t.Ante = ante; Games.Add(t); foreach (var q in idle.Take(t.At.Length)) Beckon(t, q);
     }

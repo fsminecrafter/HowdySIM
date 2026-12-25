@@ -108,7 +108,7 @@ public sealed partial class World
     /// <summary>What somebody says first when the player walks up to them, if there is something between them. Null when there is not.</summary>
     public string Reminder(Person q)
     {
-        var late = VowsTo(q).OrderBy(v => v.Due).FirstOrDefault(); if (late != null && late.Kind != "other") { if (Ready(late)) return R.Pick(new[] { $"Is that the {(late.Kind == "pay" ? "money" : Goods.Name(late.Good).ToLowerInvariant())} you promised me?", "You've brought it, I see." }); if (late.Due - Day <= 1) return $"You've not forgotten, I hope? You said you'd {Terms(late)} {DueBy(late.Due, Day)}."; }
+        if (MeetingWith(q) is { } tryst) return tryst.State == "together" ? null : $"I'll see you at {tryst.Spot}, then. {char.ToUpperInvariant(WhenIs(tryst.At)[0])}{WhenIs(tryst.At)[1..]}."; var late = VowsTo(q).OrderBy(v => v.Due).FirstOrDefault(); if (late != null && late.Kind != "other") { if (Ready(late)) return R.Pick(new[] { $"Is that the {(late.Kind == "pay" ? "money" : Goods.Name(late.Good).ToLowerInvariant())} you promised me?", "You've brought it, I see." }); if (late.Due - Day <= 1) return $"You've not forgotten, I hope? You said you'd {Terms(late)} {DueBy(late.Due, Day)}."; }
         if (Tales.TryGetValue(q.Id, out var t) && t.Owed > 0 && Day - t.OwedDay > 6) return $"There's the matter of {Goods.Money(t.Owed)} between us. Since {Cal.Date(t.OwedDay)[..^6]}."; var m = MindOf(q, Player.Id).Where(x => Day - x.Said > 5 && x.Kind != Dent.Talk && Fresh(x) > 0.12f && !(Faceless(q))).MaxBy(Fresh); if (m == null) return null; m.Said = Day; var s = Tell(m, true);
         if (m.From >= 0) { var f = P(m.From); var who = f == null ? "Folks" : f.Id == q.Spouse ? f.Female ? "My wife" : "My husband" : f.Id == q.Mother ? "My mother" : f.Id == q.Father ? "My father" : q.Kids.Contains(f.Id) ? f.Female ? "My daughter" : "My boy" : f.First; return m.Weight > 0 ? $"{who} tells me {s}. That was decent of you." : $"{who} tells me {s}. I don't care for that."; }
         return m.Weight > 0 ? R.Pick(new[] { $"I've not forgotten that {s}.", $"There you are. I still think of how {s}." }) : R.Pick(new[] { $"You've some nerve. I remember that {s}.", $"I know you. I know that {s}." });
@@ -118,9 +118,9 @@ public sealed partial class World
     public string Remembered(Person q)
     {
         var s = new StringBuilder(); var l = MindOf(q, Player.Id).OrderByDescending(Fresh).Take(12).OrderBy(m => m.Day).ToList(); if (l.Count > 0) { s.AppendLine("What you remember of them:"); foreach (var m in l) s.AppendLine($"- {Cal.Date(m.Day)}: {(m.From >= 0 && m.Kind != Dent.Talk ? $"{P(m.From)?.First} told you that " : "")}{Tell(m, false)}"); }
-        foreach (var v in VowsTo(q)) s.AppendLine($"They gave you their word (promise {v.Id}): to {Terms(v)} {DueBy(v.Due, Day)}{(v.Due - Day > 1 ? $", so there are {v.Due - Day} days left and they are not late" : v.Due == Day ? ", and today is the day" : "")}.{(Ready(v) ? " They have it with them now." : v.Kind == "other" ? " Only you can judge whether it was kept." : "")}"); return s.ToString();
+        foreach (var v in VowsTo(q)) s.AppendLine($"They gave you their word (promise {v.Id}): to {Terms(v)} {DueBy(v.Due, Day)}{(v.Due - Day > 1 ? $", so there are {v.Due - Day} days left and they are not late" : v.Due == Day ? ", and today is the day" : "")}.{(Ready(v) ? " They have it with them now." : v.Kind == "other" ? " Only you can judge whether it was kept." : "")}"); s.Append(Agreed(q)); return s.ToString();
     }
 
     /// <summary>The dead are remembered as themselves: a new life starts with a clean slate.</summary>
-    void PassMinds(int old) { foreach (var l in Memos.Values) foreach (var m in l) if (m.Of == You) m.Of = old; foreach (var v in Vows) if (v.By == You) { v.By = old; if (v.State == "open") v.State = "void"; } }
+    void PassMinds(int old) { foreach (var l in Memos.Values) foreach (var m in l) if (m.Of == You) m.Of = old; foreach (var v in Vows) if (v.By == You) { v.By = old; if (v.State == "open") v.State = "void"; } foreach (var m in Meetings) if (m.With == You) { m.With = old; if (m.Open) m.State = "off"; } }
 }

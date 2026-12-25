@@ -36,7 +36,7 @@ public sealed partial class World
     public static World WithoutPlayer(byte[] packed)
     {
         var w = Unpack(packed); foreach (var s in w._seats.Skip(1).ToList()) w.Dissolve(s); var me = w.Player; w.AbortHauls(me); if (w.HaulBy(w.Me.HaulId) is { } h) w.CancelHaul(h); if (me.Driving >= 0) w.LeaveWagon(me); if (me.Riding >= 0) w.Dismount(me);
-        foreach (var p in w.Projects) if (p.Player && !p.Done) { p.Player = false; if (p.Payer == w.You) p.Payer = -1; } w.NewLife("Cole", "Harlan", false); w.Me = new PlayerState(); w.Barred.Clear(); w.Memos.Clear(); w.Vows.Clear(); w.Favours.Clear(); w.Yarns.Clear(); foreach (var t in w.Tales.Values) { t.Said.Clear(); t.Owed = t.Lent = 0; t.Sweet = false; t.OwedDay = 0; t.Asked = -99; } var old = w.People[^1];
+        foreach (var p in w.Projects) if (p.Player && !p.Done) { p.Player = false; if (p.Payer == w.You) p.Payer = -1; } w.NewLife("Cole", "Harlan", false); w.Me = new PlayerState(); w.Barred.Clear(); w.Memos.Clear(); w.Vows.Clear(); w.Meetings.Clear(); w.Favours.Clear(); w.Yarns.Clear(); foreach (var t in w.Tales.Values) { t.Said.Clear(); t.Owed = t.Lent = 0; t.Sweet = false; t.OwedDay = 0; t.Asked = -99; } var old = w.People[^1];
         foreach (var b in w.Buildings) { if (b.Owner == old.Id) b.Owner = -1; if (b.Biz != null && b.Biz.Owner == old.Id) b.Biz.Owner = -1; } foreach (var p in w.People) if (p.Spouse == old.Id) p.Spouse = -1; old.Spouse = -1; if (old.Alive) w.Depart(old); w.Settled(); return w;
     }
 
