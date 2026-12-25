@@ -53,7 +53,8 @@ Good to know:
 - **Friends who live elsewhere** come in through a free tunnel such as playit.gg, or your router lets them in. **[This guide](docs/playit.md)** shows both, step by step. The page has a button that asks the router. Nothing is opened before you press it, and it is closed again when you close the gates.
 - Under **How friends get in** you choose **UDP**, **TCP** or both, and the port. UDP at port 41899 is the usual, and playit.gg carries UDP for free.
 - The world lives on the host's computer and is saved there. It is open for as long as the host plays.
-- With friends in the world the clock cannot be stopped or hurried. The night passes quickly once everybody is in bed.
+- With friends in the world the clock cannot be stopped or hurried. The night passes quickly once everybody is in bed, and the days fly by when everybody is in jail.
+- **A friend in jail** can be helped out. Pay the bail at the jail, beat the lawmen and unlock the cell, or open the wall with dynamite. Bail settles it. After a jailbreak you are both in trouble.
 - Press **T** to talk to the others.
 - If the line drops, the game tries again for thirty seconds, and the host keeps your place.
 - Claude speaks only to the host unless the host has an API key of their own and allows it for guests. A claude.ai plan is never used for them.

@@ -178,8 +178,12 @@ public sealed partial class World
     /// <summary>A hole in the wall of a jail is a door.</summary>
     void Breakout(Building b, Fabric f)
     {
-        var hole = f.Lost.frame > 0.12f; for (var s = 0; s < 4 && !hole; s++) for (var a = 0.5f; a < Shell.Len(b, s); a += 0.5f) if (s != 0 && f.Through(s, a, 0)) { hole = true; break; } if (!hole) return;
-        foreach (var p in People) { if (!p.Alive || p.JailAt != b.Id || p.JailUntil <= Time) continue; p.JailUntil = -1; p.JailAt = -1; p.Plan.Clear(); p.Bounty += 1500; Happen(Ev.Escape, $"{p.Name} walked out through a hole in the wall of the {T(b.Town)?.Name} jail.", 0.7f, p.X, p.Y, p.Id, -1, b.Id, b.Town); if (p.IsPlayer) { using (As(p)) Toast("There is a hole in the wall. Run."); } else Panic(p, b.Center.X, b.Center.Y); }
+        var holes = new List<Vector2>(); for (var s = 0; s < 4; s++) for (var a = 0.5f; a < Shell.Len(b, s); a += 0.5f) if ((s != 0 || MathF.Abs(a - b.DoorU) > 1.2f) && f.Through(s, a, 0)) holes.Add(Shell.On(b, s, a, 0)); if (holes.Count == 0 && f.Lost.frame <= 0.12f) return;
+        foreach (var p in People)
+        {
+            if (!p.Alive || p.JailAt != b.Id || p.JailUntil <= Time) continue; if (p.IsPlayer) { LetLoose(p, b, $"{p.Name} walked out through a hole in the wall of the {T(b.Town)?.Name} jail.", "There is a hole in the wall. Run."); if (!Beside(b, p, holes)) SetDown(p, BarsOf(b, p)); continue; }
+            p.JailUntil = -1; p.JailAt = -1; p.Plan.Clear(); p.Bounty += 1500; Happen(Ev.Escape, $"{p.Name} walked out through a hole in the wall of the {T(b.Town)?.Name} jail.", 0.7f, p.X, p.Y, p.Id, -1, b.Id, b.Town); Panic(p, b.Center.X, b.Center.Y);
+        }
     }
     void Gawk(Building b) { var n = 0; foreach (var q in PeopleNear(b.Center.X, b.Center.Y, 100).ToList()) if (n < 6 && !q.IsPlayer && q.Alive && q.In < 0 && q.Gang < 0 && q.Riding < 0 && q.Driving < 0 && q.FoeUntil < Time && q.Adult(Day) && R.Chance(0.3f)) { n++; var f = b.ToWorld(b.DoorU + R.F(-5, 5), -R.F(6, 9)); Do(q, $"looking at what is left of {NameOf(b)}", Wait(R.F(4, 10), Pose.Stand), Go(f), Wait(R.F(10, 30), Pose.Stand)); } }
 
@@ -196,7 +200,7 @@ public sealed partial class World
     {
         var h = HarmOf(b); var what = Upper(NameOf(b)); h.Unfit = true; h.Told = true; if (b.Project >= 0) { var pr = Projects[b.Project]; pr.Done = true; GiveBack(pr); b.Project = -1; } if (h.Mend >= 0) { var pr = Projects[h.Mend]; pr.Done = true; GiveBack(pr); h.Mend = -1; } foreach (var hl in Hauls) if (hl.From == b.Id && hl.State is HaulState.Waiting or HaulState.Taken) CancelHaul(hl); else if (hl.To == b.Id) LoseHaul(hl);
         Happen(Ev.Blast, $"{what}{(T(b.Town) is { } t ? $" in {t.Name}" : "")} has come down. There is nothing left of it but boards and dust.", 0.85f, b.Center.X, b.Center.Y, h.By, b.Owner, b.Id, b.Town); if (b.Biz is { Closed: false }) { var till = b.Biz.Till * 6 / 10; b.Biz.Till -= till; b.Loose += till; CloseBiz(b, "lies in pieces"); } b.ForSale = false;
-        foreach (var p in People) { if (p.Home == b.Id) p.Home = -1; if (p.JailAt == b.Id) { p.JailAt = -1; p.JailUntil = -1; } if (p.In != b.Id) continue; var z = p.Level * LevelH; p.In = -1; p.Level = 0; p.LastX = p.X; p.LastY = p.Y; if (p.Alive) { if (z > 0) Fall(p, z); p.Plan.Clear(); p.Path = null; } } b.Folk.Clear(); for (var i = 0; i < Goods.N; i++) { var n = b.Stock[i] * 7 / 10; if (n > 0) Use(b.Stock, (G)i, n); }
+        foreach (var p in People) { if (p.Home == b.Id) p.Home = -1; if (p.JailAt == b.Id) { if (p.IsPlayer && p.Alive && p.JailUntil > Time) LetLoose(p, b, $"{p.Name} got out when the {T(b.Town)?.Name} jail came down.", "The jail is coming down. Run."); p.JailAt = -1; p.JailUntil = -1; } if (p.In != b.Id) continue; var z = p.Level * LevelH; p.In = -1; p.Level = 0; p.LastX = p.X; p.LastY = p.Y; if (p.Alive) { if (z > 0) Fall(p, z); p.Plan.Clear(); p.Path = null; } } b.Folk.Clear(); for (var i = 0; i < Goods.N; i++) { var n = b.Stock[i] * 7 / 10; if (n > 0) Use(b.Stock, (G)i, n); }
         b.Loose += b.Tin; b.Tin = 0; b.Missed = 0; b.Ruined = true; if (h.F is { } bones) { var n0 = bones.Fallen; bones.Stumps(); n0 = bones.Fallen - n0; bones.Dropped.Clear(); h.Heap += n0; h.Heaped += n0; } for (var y = b.Y0; y < b.Y0 + b.WY; y++) for (var x = b.X0; x < b.X0 + b.WX; x++) if (InMap(x, y)) Block[y * Row + x] = (byte)(Block[y * Row + x] & ~(int)Blk.Wall); foreach (var c in Charges) if (c.B == b.Id) c.Loose = true; Changed(b); Gawk(b);
     }
     void GiveBack(Project p) { if (p.Budget <= 0) return; if (p.Payer == -1 && T(p.Town) is { } t) t.Treasury += p.Budget; else if (P(p.Payer) is { Alive: true } o) o.Money += p.Budget; else Ledger.MoneyOut += p.Budget; p.Budget = 0; }

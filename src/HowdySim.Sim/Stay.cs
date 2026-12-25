@@ -67,8 +67,8 @@ public sealed partial class World
     /// <summary>Waiting out the weeks at an inn: out of everybody's way, and in need of nothing.</summary>
     /// <summary>Whether every player in the game is out of the world for a while. Only then may time be hurried along.</summary>
     [JsonIgnore] public bool AllAway { get { foreach (var s in _seats) if (!s.Left && s.Me.Stay == null) return false; return true; } }
-    /// <summary>Whether every player in the game sits in a cell, where there is nothing to do but wait.</summary>
-    [JsonIgnore] public bool AllLocked { get { foreach (var s in _seats) if (!s.Left && (P(s.Body) is not { Alive: true } p || p.JailUntil <= Time)) return false; return true; } }
+    /// <summary>Whether every player in the game sits in a cell, where there is nothing to do but wait. Friends who stay at an inn meanwhile are in nobody's way.</summary>
+    [JsonIgnore] public bool AllLocked { get { foreach (var s in _seats) if (!s.Left && s.Me.Stay == null && (P(s.Body) is not { Alive: true } p || p.JailUntil <= Time)) return false; return true; } }
     [JsonIgnore] public bool Away => Me.Stay != null;
     public const int LongestStay = Cal.DaysPerYear * 10;
 

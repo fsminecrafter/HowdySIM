@@ -6,7 +6,7 @@ using HowdySim.Party;
 using HowdySim.Sim;
 
 /// <summary>Playing together over a real line on 127.0.0.1, with a delay and losses put in: party [line|walk|rude|cut|bye|long] [save] [minutes=] [guests=] [ms=] [loss=].</summary>
-static class PartyTest
+static partial class PartyTest
 {
     static int _bad; static void Say(bool ok, string s) { Console.WriteLine((ok ? "  ok   " : "  BAD  ") + s); if (!ok) _bad++; } static void Tell(string s) => Console.WriteLine("       " + s);
     static double _ms = 120, _loss = 0.02; static BadLine Poor(int seed) => new() { Delay = _ms / 2 * 0.8, Jitter = _ms / 2 * 0.4, Loss = _loss, Seed = seed };
@@ -25,7 +25,7 @@ static class PartyTest
     public static int Run(string[] a)
     {
         string Of(string k, string or) => a.FirstOrDefault(s => s.StartsWith(k + "="))?[(k.Length + 1)..] ?? or; _ms = double.Parse(Of("ms", "120")); _loss = double.Parse(Of("loss", "2")) / 100; _by = Enum.Parse<Carry>(Of("by", "udp"), true); var what = a.FirstOrDefault(s => !s.Contains('=') && !File.Exists(s)) ?? "all"; var file = a.FirstOrDefault(File.Exists);
-        if (what == "guest") return Alone(Of("at", ""), byte.Parse(Of("key", "1")), int.Parse(Of("seed", "1")), double.Parse(Of("minutes", "1"), System.Globalization.CultureInfo.InvariantCulture), Of("name", "Mae")); timeBeginPeriod(1); Party.Prepare().Wait(); if (what is "line" or "all") Line(file); if (what is "rude" or "all") Rude(file); if (what is "walk" or "all") Walk(file, Of("how", "")); if (what is "cut" or "all") Cut(file); if (what is "bye" or "all") Bye(file); if (what == "long") Long(file, double.Parse(Of("minutes", "10"), System.Globalization.CultureInfo.InvariantCulture), int.Parse(Of("guests", "3")));
+        if (what == "guest") return Alone(Of("at", ""), byte.Parse(Of("key", "1")), int.Parse(Of("seed", "1")), double.Parse(Of("minutes", "1"), System.Globalization.CultureInfo.InvariantCulture), Of("name", "Mae")); timeBeginPeriod(1); Party.Prepare().Wait(); if (what is "line" or "all") Line(file); if (what is "rude" or "all") Rude(file); if (what is "walk" or "all") Walk(file, Of("how", "")); if (what is "cut" or "all") Cut(file); if (what is "bye" or "all") Bye(file); if (what is "jail" or "all") Jail(file, Of("how", "")); if (what == "long") Long(file, double.Parse(Of("minutes", "10"), System.Globalization.CultureInfo.InvariantCulture), int.Parse(Of("guests", "3")));
         Console.WriteLine(_bad == 0 ? "party: all ok" : $"party: {_bad} BAD"); return _bad == 0 ? 0 : 1;
     }
 

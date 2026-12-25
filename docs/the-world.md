@@ -70,6 +70,7 @@ If you also use Claude Code and it warns that its own `/login` is expiring or ha
 - **The kerchief** has a price of its own. Put it on and take it off where nobody sees, and that price never finds your name. If somebody watches you take it off, it does. So can wearing the same coat near an officer, until you change your clothes.
 - **Seven levels.** With a small price on you the sheriff takes a while to place your face, but then you are asked to come along. From about $150 they shoot if you run, from $400 on sight. From $800 the town shuts itself up, with barricades, a curfew and searches from house to house, and from $1600 its neighbours do the same. From $3200 it is the whole county.
 - **Hold H to surrender.** Nobody shoots at you while your hands are up. Prisoners are walked to jail, fed, and let out when their time is up. Time served settles everything you were wanted for, with and without the kerchief.
+- **A friend behind bars** can be bailed out at the jail, for $20 per day still to serve and at least $5. Without money there are the keys: once no lawman there is on their feet, stand at the bars and unlock the cell. Whoever breaks out is wanted again, and so is the helper if somebody saw it.
 
 ## Sleeping
 
@@ -130,7 +131,7 @@ People do things when asked, if they like you enough: go upstairs and come back,
 - **Drawers.** Homes have trunks, dressers, shelves and cabinets. What is in them belongs to the people who live there, down to the savings in the tin. They notice when it is gone. In your own house you can put things by.
 - **Doors** give way to an axe, or more slowly to fists.
 - **Dynamite.** Fix sticks to walls or floors. Light a fuse, or put down the blasting machine, run wire to the charges and push the handle. The boards go first, then the frame, and what nothing holds up any more comes down. Every piece falls by itself and stays where it lands, until somebody is paid to clear it away.
-- **Repairs** need glass, planks and a carpenter, and somebody to pay for them. One stick on the wall of a jail is also a door.
+- **Repairs** need glass, planks and a carpenter, and somebody to pay for them. A stick or two on the wall of a jail also makes a door, but whoever sits close to that wall gets hurt.
 
 ## Lumber
 

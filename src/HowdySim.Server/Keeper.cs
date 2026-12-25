@@ -102,10 +102,10 @@ sealed class Keeper
     {
         if (_writing is { IsCompleted: true } w) { if (w.Result is { } no) Tell(no); _writing = null; } if (_moment != null) { Copy(); next = Math.Max(next, Now - 0.3); return; }
         P.Poll(); if (P.Code is var c && c != _code) { _code = c; Tell($"The code to give out is now   {c}"); Note(); } var any = P.Anybody; if (_manned && !any) { _saveAt = 0; Tell("Nobody is in. The world stands still until somebody comes."); } _manned = any; if (_dirty && _writing == null && Now > _saveAt) { _saveAt = Now + minutes; _dirty = false; _moment = W.Hold(); return; } if (!any) { P.BeforePicture(); W.Fx.Clear(); next = Now; Thread.Sleep(15); return; }
-        _dirty = true; if (W.AllAway) { W.PassTime(60); P.AfterTick(); W.Fx.Clear(); next = Now; Thread.Sleep(1); return; } /* everybody stays at an inn: the days may fly */ var hushed = P.Hushed;
+        _dirty = true; if (W.AllAway || W.AllLocked) { W.PassTime(60); P.AfterTick(); W.Fx.Clear(); next = Now; Thread.Sleep(1); return; } /* everybody stays at an inn or sits in jail: the days may fly */ var hushed = P.Hushed;
         if (Now >= next || hushed)
         {
-            var t = Now; do { W.Tick(); P.AfterTick(); P.BeforePicture(); W.Fx.Clear(); _ticks++; } while (hushed && Now - t < 0.05 && !W.AllAway && (hushed = P.Hushed)); var ms = (Now - t) * 1000; _ms += ms; if (!hushed) _worst = Math.Max(_worst, ms); next = hushed ? Now : next + World.Dt; if (Now - next > 0.5) { _late++; next = Now; } /* too far behind to make up for it */
+            var t = Now; do { W.Tick(); P.AfterTick(); P.BeforePicture(); W.Fx.Clear(); _ticks++; } while (hushed && Now - t < 0.05 && !W.AllAway && !W.AllLocked && (hushed = P.Hushed)); var ms = (Now - t) * 1000; _ms += ms; if (!hushed) _worst = Math.Max(_worst, ms); next = hushed ? Now : next + World.Dt; if (Now - next > 0.5) { _late++; next = Now; } /* too far behind to make up for it */
         }
         var left = next - Now; if (left > 0.003) Thread.Sleep(left > 0.02 ? 8 : 1);
     }

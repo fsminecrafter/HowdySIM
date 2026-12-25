@@ -20,6 +20,12 @@ public sealed partial class App
     string _doorWord, _visitWord;
     /// <summary>Everybody who plays, the host first, whether we are the host or a guest. Empty when we are alone.</summary>
     IReadOnlyList<Friend> Mates() => _party?.Friends ?? _visit?.Friends ?? [];
+    /// <summary>What somebody in a cell may hope for when they do not play alone.</summary>
+    string CellNews(Person me)
+    {
+        var others = false; foreach (var f in Mates()) if (f.Body >= 0 && f.Body != me.Id) others = true; if (!others) return null;
+        return W.AllLocked ? "Everybody is behind bars or away, so the days go by fast." : $"A friend can pay {Goods.Money(W.BailOf(me))} at the jail, beat the law and take the keys, or blow a hole in the wall.";
+    }
     /// <summary>Says something to everybody. It comes back through Heard like what the others say.</summary>
     void Chat(string line) { _party?.Say(line); _visit?.Say(line); }
 
