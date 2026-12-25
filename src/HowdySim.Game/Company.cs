@@ -29,8 +29,8 @@ public sealed partial class App
     string OpenDoors()
     {
         if (_party != null) return null; if (_visit != null) return "You are a guest here. Only the host can ask others in."; if (W == null || At is not (Stage.Play or Stage.Dead)) return "There is no world open that anybody could come into.";
-        var secret = ulong.TryParse(Set.DoorSecret, System.Globalization.NumberStyles.HexNumber, null, out var s) ? s : 0; try { _party = HowdySim.Party.Party.Open(W, new PartyOptions { Secret = secret, Password = _doorWord is { Length: > 0 } ? _doorWord : null, Bind = _bind, Line = _badLine, Log = Headless ? q => Console.WriteLine("  host: " + q) : null }); }
-        catch (Exception e) when (e is SocketException or IOException) { _party = null; return "This computer will not let anybody knock: " + e.Message; }
+        var secret = ulong.TryParse(Set.DoorSecret, System.Globalization.NumberStyles.HexNumber, null, out var s) ? s : 0; var o = new PartyOptions { Secret = secret, Password = _doorWord is { Length: > 0 } ? _doorWord : null, Bind = _bind, Line = _badLine, By = DoorBy, Port = DoorPort, Exact = Set.DoorPort != 0, Address = _dry ? null : Set.DoorAddress, Log = Headless ? q => Console.WriteLine("  host: " + q) : null };
+        try { _party = HowdySim.Party.Party.Open(W, o); } catch (SocketException e) { _party = null; return HowdySim.Party.Party.Words(e, o); } catch (IOException e) { _party = null; return "This computer will not let anybody knock: " + e.Message; }
         _party.Said += Heard; _party.Notice += Noticed; _party.Door += DoorSaid; if (_party.Secret != secret) { Set.DoorSecret = _party.Secret.ToString("x"); Set.Save(); } return null;
     }
     /// <summary>Sends everybody home. Their people step out of the world and wait there for the next time.</summary>

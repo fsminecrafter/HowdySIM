@@ -5,11 +5,11 @@ using System.Text;
 
 namespace HowdySim.Net;
 
-/// <summary>An address and port as one small value, to compare and look up without making garbage for every packet.</summary>
-readonly record struct Ep(uint Ip, ushort Port)
+/// <summary>An address and port as one small value, to compare and look up without making garbage for every packet, and whether TCP or UDP leads there.</summary>
+readonly record struct Ep(uint Ip, ushort Port, bool Tcp = false)
 {
     public static uint Num(IPAddress a) { Span<byte> b = stackalloc byte[4]; return a.MapToIPv4().TryWriteBytes(b, out _) ? BinaryPrimitives.ReadUInt32BigEndian(b) : 0; }
-    public static Ep Of(IPEndPoint e) => new(Num(e.Address), (ushort)e.Port);
+    public static Ep Of(IPEndPoint e, bool tcp = false) => new(Num(e.Address), (ushort)e.Port, tcp);
     public static Ep Of(SocketAddress a) { var b = a.Buffer.Span; return new(BinaryPrimitives.ReadUInt32BigEndian(b[4..]), BinaryPrimitives.ReadUInt16BigEndian(b[2..])); }
     public static IPAddress Addr(uint ip) { Span<byte> b = stackalloc byte[4]; BinaryPrimitives.WriteUInt32BigEndian(b, ip); return new(b); }
     public IPAddress Address => Addr(Ip);

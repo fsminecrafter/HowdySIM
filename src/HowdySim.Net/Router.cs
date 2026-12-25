@@ -33,8 +33,10 @@ public sealed class RouterOptions
 }
 
 /// <summary>Asks the player's own router for a way in, by NAT-PMP or UPnP, keeps the lease alive and gives it back.</summary>
-sealed class Router(RouterOptions o, int port)
+sealed class Router(RouterOptions o, int port, Carry by = Carry.Udp)
 {
+    /// <summary>What to let through. The first has to work out; the second, if there is one, is asked for at the same number and may fail.</summary>
+    readonly string[] _through = by switch { Carry.Tcp => ["TCP"], Carry.Both => ["UDP", "TCP"], _ => ["UDP"] };
     const string Tag = "HowdySim"; static readonly string[] Kinds = ["urn:schemas-upnp-org:service:WANIPConnection:1", "urn:schemas-upnp-org:service:WANIPConnection:2", "urn:schemas-upnp-org:service:WANPPPConnection:1"];
     public event Action<DoorState> Changed; readonly CancellationTokenSource _stop = new(); Task _work = Task.CompletedTask; Task _closing; Func<Task> _undo; readonly Lock _gate = new();
     readonly HttpClient _http = new(new SocketsHttpHandler { AllowAutoRedirect = false, UseProxy = false, UseCookies = false, ConnectTimeout = TimeSpan.FromSeconds(2) }) { Timeout = TimeSpan.FromSeconds(4), MaxResponseContentBufferSize = 256 << 10 };
@@ -82,12 +84,12 @@ sealed class Router(RouterOptions o, int port)
             }
             return null;
         }
-        static byte[] Map(int inside, int outside, int seconds) { var q = new byte[12]; q[1] = 1; BinaryPrimitives.WriteUInt16BigEndian(q.AsSpan(4), (ushort)inside); BinaryPrimitives.WriteUInt16BigEndian(q.AsSpan(6), (ushort)outside); BinaryPrimitives.WriteInt32BigEndian(q.AsSpan(8), seconds); return q; }
+        static byte[] Map(string what, int inside, int outside, int seconds) { var q = new byte[12]; q[1] = (byte)(what == "TCP" ? 2 : 1); BinaryPrimitives.WriteUInt16BigEndian(q.AsSpan(4), (ushort)inside); BinaryPrimitives.WriteUInt16BigEndian(q.AsSpan(6), (ushort)outside); BinaryPrimitives.WriteInt32BigEndian(q.AsSpan(8), seconds); return q; }
         var a = await Ask([0, 0], 8).ConfigureAwait(false); if (a == null) return new(Door.NoRouter); var code = BinaryPrimitives.ReadUInt16BigEndian(a.AsSpan(2)); if (code != 0 || a.Length < 12) return new(Door.Refused, Detail: $"NAT-PMP error {code}");
         var ip = BinaryPrimitives.ReadUInt32BigEndian(a.AsSpan(8)); if (Places.Private(ip)) return Inner(ip);
-        _undo = async () => { using var u = new UdpClient(new IPEndPoint(me, 0)); for (var i = 0; i < 2; i++) await u.SendAsync(Map(port, 0, 0), gate, CancellationToken.None).ConfigureAwait(false); }; // set before asking, so that nothing stays open if we are interrupted
-        var m = await Ask(Map(port, _mapped > 0 ? _mapped : port, o.LeaseSeconds), 16).ConfigureAwait(false); if (m == null) { await Undo().ConfigureAwait(false); return new(Door.Refused, Detail: "NAT-PMP gave no answer about the port"); } code = BinaryPrimitives.ReadUInt16BigEndian(m.AsSpan(2)); if (code != 0) { _undo = null; return new(Door.Refused, Detail: $"NAT-PMP error {code}"); }
-        _mapped = BinaryPrimitives.ReadUInt16BigEndian(m.AsSpan(10)); return new(Door.Open, new(Ep.Addr(ip), _mapped), "by NAT-PMP");
+        _undo = async () => { using var u = new UdpClient(new IPEndPoint(me, 0)); for (var i = 0; i < 2; i++) foreach (var q in _through) await u.SendAsync(Map(q, port, 0, 0), gate, CancellationToken.None).ConfigureAwait(false); }; // set before asking, so that nothing stays open if we are interrupted
+        var m = await Ask(Map(_through[0], port, _mapped > 0 ? _mapped : port, o.LeaseSeconds), 16).ConfigureAwait(false); if (m == null) { await Undo().ConfigureAwait(false); return new(Door.Refused, Detail: "NAT-PMP gave no answer about the port"); } code = BinaryPrimitives.ReadUInt16BigEndian(m.AsSpan(2)); if (code != 0) { _undo = null; return new(Door.Refused, Detail: $"NAT-PMP error {code}"); }
+        _mapped = BinaryPrimitives.ReadUInt16BigEndian(m.AsSpan(10)); foreach (var q in _through[1..]) await Ask(Map(q, port, _mapped, o.LeaseSeconds), 16).ConfigureAwait(false); return new(Door.Open, new(Ep.Addr(ip), _mapped), "by NAT-PMP");
     }
 
     // ------------------------------------------------------------------ UPnP
@@ -121,9 +123,9 @@ sealed class Router(RouterOptions o, int port)
             if (known == 0) { best ??= new(Door.Refused, Detail: code != 0 ? $"UPnP error {code} when asked for its address" : "the router has no address on the internet"); continue; } if (Places.Private(known)) return Inner(known);
             var lease = o.LeaseSeconds; for (int i = 0, outside = _mapped > 0 ? _mapped : port; i < 8; i++)
             {
-                var ext = outside; _undo = async () => await Soap(control, kind, "DeletePortMapping", [("NewRemoteHost", ""), ("NewExternalPort", $"{ext}"), ("NewProtocol", "UDP")], CancellationToken.None).ConfigureAwait(false);
-                (code, _) = await Soap(control, kind, "AddPortMapping", [("NewRemoteHost", ""), ("NewExternalPort", $"{ext}"), ("NewProtocol", "UDP"), ("NewInternalPort", $"{port}"), ("NewInternalClient", $"{me}"), ("NewEnabled", "1"), ("NewPortMappingDescription", Tag), ("NewLeaseDuration", $"{lease}")], stop).ConfigureAwait(false);
-                if (code == 0) { _mapped = ext; return new(Door.Open, new(Ep.Addr(known), ext), lease == 0 ? "by UPnP, until it is taken back" : "by UPnP"); }
+                var ext = outside; _undo = async () => { foreach (var q in _through) await Soap(control, kind, "DeletePortMapping", [("NewRemoteHost", ""), ("NewExternalPort", $"{ext}"), ("NewProtocol", q)], CancellationToken.None).ConfigureAwait(false); };
+                Task<(int Code, Dictionary<string, string>)> Add(string q) => Soap(control, kind, "AddPortMapping", [("NewRemoteHost", ""), ("NewExternalPort", $"{ext}"), ("NewProtocol", q), ("NewInternalPort", $"{port}"), ("NewInternalClient", $"{me}"), ("NewEnabled", "1"), ("NewPortMappingDescription", Tag), ("NewLeaseDuration", $"{lease}")], stop); (code, _) = await Add(_through[0]).ConfigureAwait(false);
+                if (code == 0) { _mapped = ext; foreach (var q in _through[1..]) await Add(q).ConfigureAwait(false); return new(Door.Open, new(Ep.Addr(known), ext), lease == 0 ? "by UPnP, until it is taken back" : "by UPnP"); }
                 if (code < 0) { await Undo().ConfigureAwait(false); break; } _undo = null; // it said no, and the port may be somebody else's, so there is nothing of ours to take back
                 if (code == 725 && lease > 0) { if (!o.AllowPermanent) return new(Door.Refused, Detail: "the router only opens ports for good (UPnP error 725)"); lease = 0; continue; }
                 if (code is not (718 or 729)) { best = new(Door.Refused, Detail: $"UPnP error {code}"); break; } outside = Random.Shared.Next(20000, 60000); best = new(Door.Refused, Detail: "the port is taken in the router"); // some other computer in the house has this one

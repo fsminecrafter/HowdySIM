@@ -40,10 +40,10 @@ public sealed class LanBrowser : IDisposable
                     foreach (var k in found.Where(f => now - f.Value.At > Forget).Select(f => f.Key).ToList()) found.Remove(k); Show();
                 }
                 if (!_sock.Poll(50_000, SelectMode.SelectRead)) continue; int n; try { n = _sock.ReceiveFrom(b, SocketFlags.None, from); } catch (SocketException) { continue; }
-                var r = new In(b.AsSpan(0, n)); if (!r.Take(4).SequenceEqual(Keys.Magic) || r.U8() != Keys.Proto || r.U8() != Keys.Answer) continue; var said = r.U64(); var id = r.U64(); int flags = r.U8(), players = r.U8(), most = r.U8(); string name = r.Text(Keys.NameMax), note = r.Text(Keys.NoteMax), version = r.Text(Keys.VersionMax); if (r.Bad) continue;
+                var r = new In(b.AsSpan(0, n)); if (!r.Take(4).SequenceEqual(Keys.Magic) || r.U8() != Keys.Proto || r.U8() != Keys.Answer) continue; var said = r.U64(); var id = r.U64(); int flags = r.U8(), players = r.U8(), most = r.U8(); string name = r.Text(Keys.NameMax), note = r.Text(Keys.NoteMax), version = r.Text(Keys.VersionMax); int port = r.U16(); if (r.Bad || port == 0) continue;
                 var sent = double.NaN; foreach (var (o, at) in asked) if (o == said) sent = at; if (double.IsNaN(sent) || !found.ContainsKey(id) && found.Count >= 64) continue; now = NetPeer.Now; var ms = (now - sent) * 1000; // only answers to what we just asked count, so nobody can fill the list from afar
-                var me = Ep.Of(from).Point; if (found.TryGetValue(id, out var s)) { if (!s.Game.At.Equals(me) && now - s.At < 2.5) continue; /* the same game by another way */ s.Ms = Math.Min(ms, s.Ms * 0.7 + ms * 0.3); } else found[id] = s = new() { Ms = ms };
-                s.At = now; s.Game = new(id, name, note, players, most, version, (flags & 1) != 0, (flags & 3) == 0, Math.Round(s.Ms, 1), me); Show();
+                var closed = (flags & 3) == 0; var me = new IPEndPoint(Ep.Of(from).Address, port); /* the game may be at another port than the one that answers */ if (found.TryGetValue(id, out var s)) { if (!s.Game.At.Equals(me) && now - s.At < 2.5 && (closed || !s.Game.NeedsCode)) continue; /* the same game by another way that is no better */ s.Ms = Math.Min(ms, s.Ms * 0.7 + ms * 0.3); } else found[id] = s = new() { Ms = ms };
+                s.At = now; s.Game = new(id, name, note, players, most, version, (flags & 1) != 0, closed, Math.Round(s.Ms, 1), me); Show();
             }
         }
         catch (Exception e) when (e is ObjectDisposedException or SocketException) { }

@@ -22,6 +22,9 @@ public enum NetKind
     Internet
 }
 
+/// <summary>What carries the packets. UDP is quicker on a bad line. TCP gets through where nothing else is let through, and some tunnels carry only one of them.</summary>
+public enum Carry : byte { Udp, Tcp, Both }
+
 /// <summary>Why somebody is out, or never got in.</summary>
 public enum Why : byte { None, Left, HostClosed, Kicked, Lost, TooSlow, Broken, NoAnswer, Full, WrongVersion, NeedsPassword, WrongPassword, NeedsCode, WrongCode, TooManyTries, BadAddress, /* the same player came in again */ Replaced }
 
@@ -41,7 +44,8 @@ public sealed class GuestInfo
     public string Name { get; internal init; }
     /// <summary>The key this player's game keeps for them, empty if it sent none. It is what makes them the same person next time, so never show it or pass it on.</summary>
     public byte[] Key { get; internal init; } = [];
-    public IPEndPoint Address => Link.At.Point;
+    public IPEndPoint Address => Link.At.Point; /// <summary>Whether they came by TCP.</summary>
+    public bool ByTcp => Link.At.Tcp;
     public LineState Line => Link.State;
     public double Quiet => Math.Max(0, NetPeer.Now - Link.Heard);
 }

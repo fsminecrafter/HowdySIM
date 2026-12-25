@@ -50,7 +50,8 @@ Good to know:
 
 - Everybody needs the same version of the game.
 - Windows may ask whether HowdySim may use the network. Allow it for private networks.
-- **Friends who live elsewhere** can only reach you when your router lets them. The page has a button that asks it to. Nothing is opened before you press it, and it is closed again when you close the gates. Some internet providers share one address between many homes, and then no router can help. In that case put all your computers in one private network, such as [Tailscale](https://tailscale.com), and use the code there.
+- **Friends who live elsewhere** come in through a free tunnel such as playit.gg, or your router lets them in. **[This guide](docs/playit.md)** shows both, step by step. The page has a button that asks the router. Nothing is opened before you press it, and it is closed again when you close the gates.
+- Under **How friends get in** you choose **UDP**, **TCP** or both, and the port. UDP at port 41899 is the usual, and playit.gg carries UDP for free.
 - The world lives on the host's computer and is saved there. It is open for as long as the host plays.
 - With friends in the world the clock cannot be stopped or hurried. The night passes quickly once everybody is in bed.
 - Press **T** to talk to the others.
@@ -67,9 +68,14 @@ If nobody wants to leave the game running, start `Start server.cmd` instead. It 
 | `--new "Red Mesa" 16` | Makes a new world, here 16 km wide |
 | `--as "Mae Tully" --lady` | Together with `--new`: who you are in it yourself |
 | `--password silver` | Asks people in your own network for this word. The code works without it |
+| `--udp`, `--tcp` or `--both` | What friends come by. UDP unless you say otherwise |
+| `--port 41899` | The port |
+| `--address name.at.ply.gg:12345` | Where friends come in through a tunnel. It goes into the code. See [the guide](docs/playit.md) |
 | `--internet` | Asks your router to let in friends who live elsewhere |
 | `--guests 4` | How many may come in at once, eight at most |
 | `--help` | Shows the rest |
+
+What you do not say about UDP, TCP, the port and the address, it takes from the settings of the game.
 
 In its window you can type `who`, `code`, `say`, `kick`, `save` and `quit`. When you join your own server from the same computer, you play the person whose world it is. Everybody else gets a person of their own. Don't open that save in the game while the server runs, or whichever of the two saves last wins.
 

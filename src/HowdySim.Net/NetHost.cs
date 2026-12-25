@@ -15,7 +15,11 @@ public sealed class HostOptions
     /// <summary>With a password, everyone needs it or the join code. Without one, those on the same local network just walk in unless Neighbours is off, and everybody else needs the code.</summary>
     public string Password; public bool Neighbours = true;
     /// <summary>The secret in the join code. Give last time's (see NetHost.Secret) and friends can use the old code again, 0 makes a new one.</summary>
-    public ulong Secret; public int MaxGuests = 8, Port = NetHost.DefaultPort;
+    public ulong Secret; public int MaxGuests = 8, Port = NetHost.DefaultPort; /// <summary>This port or none, for whoever has told a tunnel or a router about it. Otherwise the next free one is taken.</summary>
+    public bool Exact; /// <summary>By UDP, by TCP, or whichever a guest gets through with. By TCP alone the game is in no list of the local network, for nobody can call out to everyone by TCP.</summary>
+    public Carry By = Carry.Udp; /// <summary>The key of the player who may walk in from this very computer without the code.</summary>
+    public byte[] Owner; /// <summary>Everybody on this computer may walk in without the code. Leave it off: a tunnel program brings strangers in, and they all seem to sit at this computer.</summary>
+    public bool OpenHere;
     public IPAddress Bind = IPAddress.Any; public bool Listed = true;
     /// <summary>Seconds without a sign of life until a guest counts as lost.</summary>
     public double Timeout = 10; public NetLimits FromGuests = NetLimits.FromGuest; public BadLine Line;
@@ -30,20 +34,26 @@ public sealed class NetHost : NetPeer
     /// <summary>What a friend types to join. It changes when the door to the internet opens, so show it anew then.</summary>
     public string Code => _code; volatile string _code; public bool HasPassword => _o.Password != null;
     volatile GuestInfo[] _guests = []; public IReadOnlyList<GuestInfo> Guests => _guests; public DoorState Internet => _door; volatile DoorState _door = new(Door.Shut);
-    readonly HostOptions _o; readonly string _version; readonly NetLimits _toGuests = new(); readonly ConcurrentDictionary<int, Link> _byGuest = new(); readonly Dictionary<uint, Link> _byConn = []; readonly Dictionary<UInt128, Link> _byRandom = []; readonly List<Link> _all = []; int _lastGuest; double _stopAt, _codeAt;
-    readonly byte[] _salt = RandomNumberGenerator.GetBytes(16), _cookies = RandomNumberGenerator.GetBytes(32), _id = RandomNumberGenerator.GetBytes(8); readonly ECDiffieHellman _key = Keys.New(); readonly byte[] _public; byte[] _codeKey, _wordKey; readonly Lock _codeLock = new(); Router _router; Task _shutting = Task.CompletedTask; IPEndPoint _byHand;
+    readonly HostOptions _o; readonly Socket _ear, _bell; volatile bool _tunnel; CancellationTokenSource _asking; double _sweepAt; readonly string _version; readonly NetLimits _toGuests = new(); readonly ConcurrentDictionary<int, Link> _byGuest = new(); readonly Dictionary<uint, Link> _byConn = []; readonly Dictionary<UInt128, Link> _byRandom = []; readonly List<Link> _all = []; int _lastGuest; double _stopAt, _codeAt;
+    readonly byte[] _salt = RandomNumberGenerator.GetBytes(16), _cookies = RandomNumberGenerator.GetBytes(32), _id = RandomNumberGenerator.GetBytes(8); readonly ECDiffieHellman _key = Keys.New(); readonly byte[] _public; byte[] _codeKey, _wordKey; readonly Lock _codeLock = new(); Router _router; Task _shutting = Task.CompletedTask; volatile IPEndPoint _byHand;
     sealed class Tries { public int Wrong; public double At, Until; } readonly Dictionary<uint, Tries> _tries = []; Allowance _hellos = new(500, 500), _joins = new(60, 60), _probes = new(200, 200);
 
-    NetHost(HostOptions o, Socket s) : base(s, o.Line, "howdy host")
+    NetHost(HostOptions o, Socket udp, Socket tcp) : base(udp, o.Line, "howdy host")
     {
-        _o = o; Port = ((IPEndPoint)s.LocalEndPoint).Port; Secret = o.Secret != 0 ? o.Secret & (1ul << JoinCode.SecretBits) - 1 : JoinCode.NewSecret(); Name = Texts.Clean(o.Name, Keys.NameMax); _note = o.Note ?? ""; _version = Texts.Clean(o.Version, Keys.VersionMax); if (o.Password == "") o.Password = null; Timeout = o.Timeout; _public = Keys.Public(_key); NewCode(); Go();
+        _o = o; _ear = tcp; Port = ((IPEndPoint)(udp ?? tcp).LocalEndPoint).Port; Secret = o.Secret != 0 ? o.Secret & (1ul << JoinCode.SecretBits) - 1 : JoinCode.NewSecret(); Name = Texts.Clean(o.Name, Keys.NameMax); _note = o.Note ?? ""; _version = Texts.Clean(o.Version, Keys.VersionMax); if (o.Password == "") o.Password = null; Timeout = o.Timeout; _public = Keys.Public(_key); NewCode();
+        if (udp != null && o.Listed && Port is < DefaultPort or >= DefaultPort + Ports) for (var i = Ports - 1; i >= 0 && _bell == null; i--) try { _bell = Bind(o.Bind, DefaultPort + i); new Thread(Ringing) { IsBackground = true, Name = "howdy bell" }.Start(); } catch (SocketException) { } // whoever looks for games knocks at the usual ports, so somebody has to be there and say which one it is
+        Go(); if (tcp != null) _ = Answering(tcp);
     }
 
     /// <summary>Starts to listen. The only thing that can go wrong is that no port at all is to be had, which is a SocketException.</summary>
     public static NetHost Start(HostOptions o)
     {
-        for (var i = 0; i < Ports; i++) try { if (o.Port > 0 && o.Port + i < 65536) return new(o, Bind(o.Bind, o.Port + i)); } catch (SocketException e) when (e.SocketErrorCode is SocketError.AddressAlreadyInUse or SocketError.AccessDenied) { }
-        return new(o, Bind(o.Bind, 0));
+        for (var i = 0; i < Ports; i++) try { if (o.Port > 0 && o.Port + i < 65536) return On(o, o.Port + i); } catch (SocketException e) when (!(o.Exact && i == 0) && e.SocketErrorCode is SocketError.AddressAlreadyInUse or SocketError.AccessDenied) { }
+        for (var i = 0; ; i++) try { return On(o, 0); } catch (SocketException) when (i < 8) { } // both ways at the same number is not always to be had at once
+    }
+    static NetHost On(HostOptions o, int port)
+    {
+        Socket u = null, t = null; try { if (o.By != Carry.Tcp) u = Bind(o.Bind, port); if (o.By != Carry.Udp) t = Pipe.Listen(o.Bind, u != null ? ((IPEndPoint)u.LocalEndPoint).Port : port); return new(o, u, t); } catch { u?.Dispose(); t?.Dispose(); throw; }
     }
 
     // ------------------------------------------------------------------ the game's side
@@ -62,16 +72,74 @@ public sealed class NetHost : NetPeer
     public void Stop() => Halt();
     public override void Dispose() { base.Dispose(); Task.WaitAll([_router?.Close() ?? Task.CompletedTask, _shutting], 2500); }
 
+    // ------------------------------------------------------------------ TCP
+
+    const int MostPipes = 128, MostFrom = 16; internal int PipeCount => Pipes.Count;
+    async Task Answering(Socket ear)
+    {
+        while (!Over)
+        {
+            Socket s = null; try { s = await ear.AcceptAsync().ConfigureAwait(false); s.NoDelay = true; var at = Ep.Of((IPEndPoint)s.RemoteEndPoint, true); if (!Room(at.Ip)) { s.Dispose(); continue; } var p = new Pipe(this, at); Pipes[at] = p; if (Over) p.Close(); _ = p.Serve(s); }
+            catch (ObjectDisposedException) { s?.Dispose(); return; } catch (SocketException) { s?.Dispose(); if (Over) return; await Task.Delay(20).ConfigureAwait(false); }
+        }
+    }
+    /// <summary>Whether one more line fits in. If not, the oldest that has not shown a good key yet has to go. A tunnel brings everybody from the same address, so for this computer only the total counts.</summary>
+    bool Room(uint ip)
+    {
+        var all = Pipes.Values; var near = Net.Places.Here(ip) ? [] : all.Where(p => p.At.Ip == ip).ToList(); if (all.Count < MostPipes && near.Count < MostFrom) return true;
+        if ((near.Count >= MostFrom ? near : all).Where(p => !p.Sure).MinBy(p => p.Born) is not { } old) return false; old.Close(); return true;
+    }
+    void Sweep(double now) { foreach (var p in Pipes.Values) if (p.Sure ? now - p.Heard > Timeout + 3 : now - p.Born > 8) p.Close(); }
+    private protected override void Hush() { base.Hush(); _ear?.Dispose(); _bell?.Dispose(); }
+
+    /// <summary>Answers those who look for games at one of the usual ports when ours is another.</summary>
+    void Ringing()
+    {
+        var b = new byte[2048]; var from = new SocketAddress(AddressFamily.InterNetwork); while (!Over)
+        {
+            int n; try { n = _bell.ReceiveFrom(b, SocketFlags.None, from); } catch (ObjectDisposedException) { return; } catch (SocketException) { if (Over) return; Thread.Sleep(5); continue; }
+            if (n < Keys.ProbeSize || !b.AsSpan(0, 4).SequenceEqual(Keys.Magic) || b[4] != Keys.Proto || b[5] != Keys.Probe) continue; var at = Ep.Of(from); if (!_rings.Take(Now) || !Net.Places.MayAsk(at.Ip)) continue; var nonce = b.AsSpan(Keys.Opening, 8).ToArray(); Tell(new(Do.Other, null, Act: () => Answer(at, nonce, _bell)));
+        }
+    }
+    Allowance _rings = new(100, 100);
+
     // ------------------------------------------------------------------ the way in from the internet
 
     /// <summary>Asks the router to let friends in from the internet. Only ever happens when this is called. The answer comes as an Internet event and stands in Internet, and after a no it can be asked again; the port is given back when the game ends.</summary>
     public void OpenToInternet(RouterOptions o = null)
     {
-        lock (_codeLock) { if (Over || _router != null && _door.Door is Door.Trying or Door.Open) return; if (_router != null) _shutting = _router.Close(); var r = _router = new(o ?? new(), Port); r.Changed += s => { lock (_codeLock) if (_router != r) return; _door = s; NewCode(); Say(new(NetKind.Internet, 0, Text: Plain.Words(s.Door))); }; _door = new(Door.Trying); r.Start(_shutting); }
+        lock (_codeLock) { if (Over || _router != null && _door.Door is Door.Trying or Door.Open) return; if (_router != null) _shutting = _router.Close(); var r = _router = new(o ?? new(), Port, _o.By); r.Changed += s => { lock (_codeLock) if (_router != r) return; _door = s; NewCode(); Say(new(NetKind.Internet, 0, Text: Plain.Words(s.Door))); }; _door = new(Door.Trying); r.Start(_shutting); }
     }
     public void CloseToInternet() { Router r; lock (_codeLock) { r = _router; _router = null; } if (r == null) return; _door = new(Door.Shut); NewCode(); Say(new(NetKind.Internet, 0, Text: Plain.Words(Door.Shut))); _shutting = r.Close(); }
     /// <summary>For a player who has forwarded the port in the router by hand: puts this address into the join code. Null takes it out again.</summary>
     public void UsePublicAddress(IPEndPoint e) { _byHand = e; NewCode(); }
+
+    /// <summary>What is wrong with the address given to UseAddress, in plain words, or null.</summary>
+    public string Trouble { get; private set; } /// <summary>Where friends come in from outside, once it is known.</summary>
+    public IPEndPoint Outside => _byHand ?? _door.Public;
+    /// <summary>
+    /// For a tunnel such as playit.gg, or a port forwarded by hand: puts the address friends come in by, a name or a number with its port, into the join code, and looks the name up again now and then.
+    /// From then on nobody walks in without the code or the password, neighbours included, because whoever comes through a tunnel looks like one. Empty takes it out again.
+    /// </summary>
+    /// <returns>Null, or in plain words why it is no address.</returns>
+    public string UseAddress(string typed)
+    {
+        Interlocked.Exchange(ref _asking, null)?.Cancel(); Trouble = null; if (string.IsNullOrWhiteSpace(typed)) { _tunnel = false; UsePublicAddress(null); return null; } _tunnel = true; UsePublicAddress(null);
+        if (Unfit(typed) is { } wrong) return Trouble = wrong; Typed.Read(typed, out var name, out var port, out _); if (IPAddress.TryParse(name, out var ip)) { UsePublicAddress(new(ip, port)); return null; }
+        var stop = _asking = new(); _ = Task.Run(() => LookUp(name, port, stop.Token)); return null;
+    }
+    /// <summary>What is wrong with an address for UseAddress, in plain words, or null when it can be looked up.</summary>
+    public static string Unfit(string typed) => !Typed.Read(typed, out _, out var port, out var wrong) ? wrong : port == 0 ? "The address needs its port as well, the number after the colon, as in name.at.ply.gg:12345." : null;
+    async Task LookUp(string name, int port, CancellationToken stop)
+    {
+        var told = ""; void Once(string s) { if (s == told) return; told = s; Say(new(NetKind.Internet, 0, Text: s)); } while (!Over && !stop.IsCancellationRequested) try
+        {
+            IPAddress[] l = []; try { l = await Dns.GetHostAddressesAsync(name, AddressFamily.InterNetwork, stop).ConfigureAwait(false); } catch (Exception e) when (e is SocketException or ArgumentException) { } if (stop.IsCancellationRequested) return;
+            if (l.Length > 0) { Trouble = null; if (_byHand is not { } was || was.Port != port || !l.Contains(was.Address)) UsePublicAddress(new(l[0], port)); Once($"The code leads through {name} now, so friends can use it from anywhere."); } else { Trouble = $"There is no address called \"{Texts.Clean(name, 60)}\". Is it spelled right, and is this computer online?"; Once(Trouble); }
+            await Task.Delay(l.Length > 0 ? 600_000 : 10_000, stop).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) { return; }
+    }
     /// <summary>Where this computer can be reached, best first, for showing beside the code.</summary>
     public IReadOnlyList<Place> Places()
     {
@@ -106,9 +174,9 @@ public sealed class NetHost : NetPeer
     {
         var next = now + 1; for (var i = _all.Count - 1; i >= 0; i--) { var l = _all[i]; next = Math.Min(next, l.Tick(now)); if (!l.Dead) continue; _all.RemoveAt(i); _byConn.Remove(l.Conn); _byRandom.Remove(l.Random); _byGuest.TryRemove(l.Guest, out _); l.Free(); }
         if (_stopAt > 0) { if (_all.Count == 0 || now >= _stopAt) Done = true; return Math.Min(next, _stopAt); }
-        if (now > _codeAt) { _codeAt = now + 30; Task.Run(NewCode); } return next; // the addresses can change, for instance when Tailscale is switched on
+        if (_ear != null && now > _sweepAt) { _sweepAt = now + 1; Sweep(now); } if (now > _codeAt) { _codeAt = now + 30; Task.Run(NewCode); } return next; // the addresses can change, for instance when Tailscale is switched on
     }
-    private protected override void End() { foreach (var l in _all) l.Free(); _all.Clear(); _guests = []; _byGuest.Clear(); _key.Dispose(); _ = _router?.Close(); }
+    private protected override void End() { foreach (var l in _all) l.Free(); _all.Clear(); _guests = []; _byGuest.Clear(); _key.Dispose(); _asking?.Cancel(); _ = _router?.Close(); }
 
     static bool Same(byte[] a, byte[] b) => a.Length > 0 && CryptographicOperations.FixedTimeEquals(a, b);
     internal override void Came(Link l)
@@ -126,15 +194,18 @@ public sealed class NetHost : NetPeer
         {
             case Keys.Hello: if (p.Length < Keys.HelloSize || !_hellos.Take(now)) break; if (p[4] != Keys.Proto) Refuse(from, r.Take(16), Why.WrongVersion, _version); else Challenge(from, r.Take(16), now); break;
             case Keys.Join: if (p[4] == Keys.Proto) Join(from, ref r, now); break;
-            case Keys.Probe: if (_o.Listed && p[4] == Keys.Proto && p.Length >= Keys.ProbeSize && _probes.Take(now) && Net.Places.MayAsk(from.Ip)) Answer(from, r.Take(8)); break;
+            case Keys.Probe: if (_o.Listed && !from.Tcp && p[4] == Keys.Proto && p.Length >= Keys.ProbeSize && _probes.Take(now) && Net.Places.MayAsk(from.Ip)) Answer(from, r.Take(8)); break;
         }
     }
 
-    int Flags(Ep from) => (_wordKey != null ? 1 : 0) | (_wordKey == null && _o.Neighbours && Net.Places.Near(from.Ip) ? 2 : 0);
+    /// <summary>Whether somebody on this computer may do without the code whoever they are.</summary>
+    bool OpenHere => _o.OpenHere && _o.Neighbours && !_tunnel;
+    /// <summary>1 when a password is asked for, 2 when they may walk in. What seems to come from this computer may have come through a tunnel from anywhere, so there only the owner walks in, whom Join knows by their key.</summary>
+    int Flags(Ep from) => _wordKey != null ? 1 : Net.Places.Here(from.Ip) ? OpenHere || _o.Owner is { Length: > 0 } ? 2 : 0 : _o.Neighbours && !_tunnel && Net.Places.Near(from.Ip) ? 2 : 0;
 
-    void Answer(Ep from, ReadOnlySpan<byte> nonce)
+    void Answer(Ep from, ReadOnlySpan<byte> nonce, Socket by = null)
     {
-        var w = Keys.Start(Sealed, Keys.Answer); w.Put(nonce); w.Put(_id); w.U8(Flags(from)); w.U8(_guests.Length + 1); w.U8(Math.Min(255, _o.MaxGuests + 1)); w.Text(Name, Keys.NameMax); w.Text(_note, Keys.NoteMax); w.Text(_version, Keys.VersionMax); Raw(Sealed.AsSpan(0, w.N), from.Wire);
+        var w = Keys.Start(Sealed, Keys.Answer); w.Put(nonce); w.Put(_id); w.U8(Flags(from)); w.U8(_guests.Length + 1); w.U8(Math.Min(255, _o.MaxGuests + 1)); w.Text(Name, Keys.NameMax); w.Text(_note, Keys.NoteMax); w.Text(_version, Keys.VersionMax); w.U16(Port); if (by == null) Raw(Sealed.AsSpan(0, w.N), from); else try { by.SendTo(Sealed.AsSpan(0, w.N), from.Point); } catch (Exception e) when (e is SocketException or ObjectDisposedException) { }
     }
 
     /// <summary>Proves that they really are at that address before anything is remembered or worked out for them. The host needs no memory for it, so knocking a million times costs it nothing.</summary>
@@ -145,15 +216,15 @@ public sealed class NetHost : NetPeer
 
     void Challenge(Ep from, ReadOnlySpan<byte> random, double now)
     {
-        var w = Keys.Start(Sealed, Keys.Challenge); w.Put(random); Cookie(from, random, (long)(now / 10), w.Take(16)); w.Put(_salt); w.Put(_public); w.U8(Flags(from)); w.Text(_version, Keys.VersionMax); w.Text(Name, Keys.NameMax); Raw(Sealed.AsSpan(0, w.N), from.Wire);
+        var w = Keys.Start(Sealed, Keys.Challenge); w.Put(random); Cookie(from, random, (long)(now / 10), w.Take(16)); w.Put(_salt); w.Put(_public); w.U8(Flags(from)); w.Text(_version, Keys.VersionMax); w.Text(Name, Keys.NameMax); Raw(Sealed.AsSpan(0, w.N), from);
     }
-    void Refuse(Ep from, ReadOnlySpan<byte> random, Why why, string text = "") { var w = Keys.Start(Sealed, Keys.Refuse); w.Put(random); w.U8((int)why); w.Text(text, Keys.VersionMax); Raw(Sealed.AsSpan(0, w.N), from.Wire); }
+    void Refuse(Ep from, ReadOnlySpan<byte> random, Why why, string text = "") { var w = Keys.Start(Sealed, Keys.Refuse); w.Put(random); w.U8((int)why); w.Text(text, Keys.VersionMax); Raw(Sealed.AsSpan(0, w.N), from); }
 
     void Join(Ep from, ref In r, double now)
     {
         var random = r.Take(16); var cookie = r.Take(16); int mode = r.U8(); var pub = r.Take(64); var proof = r.Take(32); var version = r.Text(Keys.VersionMax); if (r.Bad || r.Left is < 18 or > 18 + Keys.NameMax + Keys.KeyMax) return; var name = r.Take(r.Left);
         Span<byte> c = stackalloc byte[16]; var slot = (long)(now / 10); Cookie(from, random, slot, c); if (!CryptographicOperations.FixedTimeEquals(c, cookie)) { Cookie(from, random, slot - 1, c); if (!CryptographicOperations.FixedTimeEquals(c, cookie)) return; }
-        var key = BinaryPrimitives.ReadUInt128LittleEndian(random); if (_byRandom.TryGetValue(key, out var old)) { if (!old.Sure && old.At == from) Raw(old.Welcome, from.Wire); return; } // our welcome got lost
+        var key = BinaryPrimitives.ReadUInt128LittleEndian(random); if (_byRandom.TryGetValue(key, out var old)) { if (!old.Sure && old.At == from) Raw(old.Welcome, from); return; } // our welcome got lost
         if (version != _version) { Refuse(from, random, Why.WrongVersion, _version); return; }
         var flags = Flags(from); if (mode > 2) return; if (mode == Keys.ModeOpen && (flags & 2) == 0 || mode == Keys.ModePassword && _wordKey == null) { Refuse(from, random, (flags & 1) != 0 ? Why.NeedsPassword : Why.NeedsCode); return; }
         if (_tries.TryGetValue(from.Ip, out var t)) { if (now < t.Until) { Refuse(from, random, Why.TooManyTries); return; } if (now - t.At > 60) t.Wrong = 0; } if (!_joins.Take(now)) return;
@@ -164,12 +235,12 @@ public sealed class NetHost : NetPeer
             t.At = now; if (++t.Wrong >= 6) t.Until = now + 60; Refuse(from, random, mode == Keys.ModeCode ? Why.WrongCode : Why.WrongPassword); return;
         }
         var plain = new byte[name.Length - 16]; using (var a = bond.Name()) try { a.Decrypt(new byte[12], name[..^16], name[^16..], plain); } catch (CryptographicException) { return; } if (t != null) t.Wrong = 0;
-        var q = new In(plain); var called = q.Text(Keys.NameMax); var who = q.Take(q.U8()).ToArray(); if (q.Bad || who.Length > Keys.KeyMax) return;
-        if (_all.Count(l => l.Open && !Same(l.Info.Key, who)) >= _o.MaxGuests) { Refuse(from, random, Why.Full); return; } if (_all.Count(l => !l.Sure && l.At.Ip == from.Ip) >= 3) return; // knocked but never came in
+        var q = new In(plain); var called = q.Text(Keys.NameMax); var who = q.Take(q.U8()).ToArray(); if (q.Bad || who.Length > Keys.KeyMax) return; var here = Net.Places.Here(from.Ip); if (mode == Keys.ModeOpen && here && !OpenHere && !Same(who, _o.Owner ?? [])) { Refuse(from, random, Why.NeedsCode); return; }
+        if (_all.Count(l => l.Open && !Same(l.Info.Key, who)) >= _o.MaxGuests) { Refuse(from, random, Why.Full); return; } if (_all.Count(l => !l.Sure && l.At.Ip == from.Ip) >= (here ? 8 : 3)) return; // knocked but never came in
 
         var fresh = RandomNumberGenerator.GetBytes(16); uint conn; do conn = BitConverter.ToUInt32(RandomNumberGenerator.GetBytes(4)); while (_byConn.ContainsKey(conn)); var guest = ++_lastGuest;
         var w = Keys.Start(Sealed, Keys.Welcome); w.Put(random); w.Put(fresh); w.U32(conn); w.Put(bond.HostProof([.. fresh, .. BitConverter.GetBytes(conn)])); var body = new byte[80]; var b = new Out(body); b.U32((uint)guest); b.U32((uint)_o.FromGuests.Message); b.U32((uint)_o.FromGuests.Big); b.Text(Name, Keys.NameMax);
         using (var a = bond.Body(fresh)) { var into = w.Take(b.N); a.Encrypt(new byte[12], body.AsSpan(0, b.N), into, w.Take(16)); }
-        var n = new Link(this, true, conn, guest, from, bond.ToGuest(fresh), bond.ToHost(fresh), _o.FromGuests, now) { Welcome = Sealed.AsSpan(0, w.N).ToArray(), Random = key }; n.Info = new() { Link = n, Id = guest, Name = called == "" ? $"Guest {guest}" : called, Key = who }; _all.Add(n); _byConn[conn] = n; _byRandom[key] = n; Raw(n.Welcome, from.Wire);
+        var n = new Link(this, true, conn, guest, from, bond.ToGuest(fresh), bond.ToHost(fresh), _o.FromGuests, now) { Welcome = Sealed.AsSpan(0, w.N).ToArray(), Random = key }; n.Info = new() { Link = n, Id = guest, Name = called == "" ? $"Guest {guest}" : called, Key = who }; _all.Add(n); _byConn[conn] = n; _byRandom[key] = n; Raw(n.Welcome, from);
     }
 }

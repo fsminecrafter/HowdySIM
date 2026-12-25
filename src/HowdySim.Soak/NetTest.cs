@@ -8,11 +8,11 @@ using System.Text.RegularExpressions;
 using HowdySim.Net;
 using Way = HowdySim.Net.Door;
 
-/// <summary>The wires between players, all of it on 127.0.0.1: net [code|join|rough|wire|big|door|fuzz|lan|router|gone|many], or net load [seconds] [bytes per second of the host's line] for what the game itself will send, or net wild [seconds] [seed] for lines and traffic drawn by lot. No game world, no real network, no real router.</summary>
+/// <summary>The wires between players, all of it on 127.0.0.1: net [code|join|rough|wire|big|door|fuzz|lan|router|gone|many|tcp|tunnel|port], with by=tcp or by=both for hosts that use those, or net load [seconds] [bytes per second of the host's line] for what the game itself will send, or net wild [seconds] [seed] for lines and traffic drawn by lot. No game world, no real network, no real router.</summary>
 static class NetTest
 {
     static int _bad; static void Say(bool ok, string what) { Console.WriteLine($"  {(ok ? "ok " : "BAD")} {what}"); if (!ok) _bad++; }
-    static readonly IPAddress Me = IPAddress.Loopback; static double Now => NetPeer.Now;
+    static readonly IPAddress Me = IPAddress.Loopback; static double Now => NetPeer.Now; static Carry _by = Carry.Udp;
 
     /// <summary>One player at their computer: polls as a game would and writes down what came.</summary>
     sealed class Side : IDisposable
@@ -29,7 +29,7 @@ static class NetTest
     static void Rest(double seconds) => Until(seconds, () => false);
     static void Clear() { foreach (var s in Sides.ToArray()) s.Dispose(); }
 
-    static Side Host(Action<HostOptions> more = null) { var o = new HostOptions { Name = "Sweetwater", Version = "0.1.0", Bind = Me, Port = 0 }; more?.Invoke(o); return new(NetHost.Start(o)); }
+    static Side Host(Action<HostOptions> more = null) { var o = new HostOptions { Name = "Sweetwater", Version = "0.1.0", Bind = Me, Port = 0, OpenHere = true, By = _by, Listed = false }; more?.Invoke(o); return new(NetHost.Start(o)); }
     static Side Join(string where, string name = "Cole", Action<GuestOptions> more = null) { var o = new GuestOptions { Name = name, Version = "0.1.0", Bind = Me }; more?.Invoke(o); return new(NetGuest.Join(where, o)); }
     static Side Join(Side host, string name = "Cole", Action<GuestOptions> more = null) => Join($"127.0.0.1:{host.Host.Port}", name, more);
     static byte[] Note(int n, int size) { var b = new byte[Math.Max(4, size)]; BinaryPrimitives.WriteInt32LittleEndian(b, n); for (var i = 4; i < b.Length; i++) b[i] = (byte)(n * 31 + i * 7); return b; }
@@ -39,9 +39,10 @@ static class NetTest
 
     public static int Run(string[] a)
     {
+        foreach (var x in a) if (x.StartsWith("by=")) _by = Enum.Parse<Carry>(x[3..], true); a = [.. a.Where(x => !x.StartsWith("by="))];
         var what = a.Length > 0 ? a[0] : "all"; var all = Stopwatch.StartNew(); var ran = 0; void Weigh() => Load(a.Length > 1 ? double.Parse(a[1]) : 5, a.Length > 2 ? double.Parse(a[2]) : 0);
         if (what == "wild") { Wild(a.Length > 1 ? double.Parse(a[1]) : 60, a.Length > 2 ? int.Parse(a[2]) : 1); Clear(); ran++; }
-        foreach (var (n, f) in new (string, Action)[] { ("code", Codes), ("join", Joining), ("rough", Rough), ("wire", Wire), ("load", Weigh), ("big", Big), ("door", Door), ("fuzz", Fuzz), ("lan", Lan), ("router", Routers), ("gone", Gone), ("many", Many) }) if (what == n || what == "all")
+        foreach (var (n, f) in new (string, Action)[] { ("code", Codes), ("join", Joining), ("rough", Rough), ("wire", Wire), ("load", Weigh), ("big", Big), ("door", Door), ("fuzz", Fuzz), ("lan", Lan), ("router", Routers), ("gone", Gone), ("many", Many), ("tcp", Tcp), ("tunnel", Tunnels), ("port", Ports) }) if (what == n || what == "all")
         { ran++; var t = Stopwatch.StartNew(); Console.WriteLine(n); try { f(); } catch (Exception e) { Say(false, e.ToString()); } Clear(); Console.WriteLine($"      {t.Elapsed.TotalSeconds:0.0} s"); }
         if (ran == 0) Say(false, $"there is no test called {what}"); Console.WriteLine(_bad == 0 ? $"all well, {all.Elapsed.TotalSeconds:0} s" : $"{_bad} BAD, {all.Elapsed.TotalSeconds:0} s"); return _bad == 0 ? 0 : 1;
     }
@@ -133,6 +134,8 @@ static class NetTest
     }
 
     static void Wire()
+    { var was = _by; _by = Carry.Udp; /* whoever meddles here only knows UDP; the packets are the same by TCP */ try { Wire2(); } finally { _by = was; } }
+    static void Wire2()
     {
         const string words = "the gold lies under the old oak"; var h = Host(o => o.Password = "rattlesnake"); using var m = new Meddler(h.Host.Port) { Damage = 0.05, Again = 0.1 }; var g = Join(m.At, "Cole Younger", o => { o.Password = "rattlesnake"; o.Key = "a key of his own"u8.ToArray(); }); Say(Until(8, () => g.In && h.Count(NetKind.Joined) == 1), "a guest gets in past somebody who damages and repeats packets"); byte[] Line(int n) => [.. BitConverter.GetBytes(n), .. Encoding.UTF8.GetBytes(words)];
         for (var n = 0; n < 120; n++) { h.Host.SendAll(0, Line(n)); g.Guest.Send(0, Line(n)); Until(0.001, () => false); } bool Whole(IEnumerable<NetEvent> l, int count) { var n = 0; foreach (var e in l) if (!e.Data.AsSpan().SequenceEqual(Line(n++))) return false; return n == count; } var id = g.Guest.Id; Until(8, () => g.Count(NetKind.Message) >= 120 && h.Count(NetKind.Message) >= 120); Rest(0.2); Say(Whole(g.Got(NetKind.Message, 0), 120) && Whole(h.Got(NetKind.Message, 0, id), 120), "120 messages each way, undamaged, none twice");
@@ -204,7 +207,7 @@ static class NetTest
 
     static void Lan()
     {
-        using var b = new LanBrowser(true); Say(b.Games.Count == 0, "the list is empty at first"); var one = Host(o => { o.Port = NetHost.DefaultPort; o.Note = "Spring 1899"; }); var two = Host(o => { o.Port = NetHost.DefaultPort; o.Name = "Bitter Creek"; o.Password = "x"; }); Host(o => { o.Port = NetHost.DefaultPort; o.Name = "Hidden"; o.Listed = false; });
+        using var b = new LanBrowser(true); Say(b.Games.Count == 0, "the list is empty at first"); var one = Host(o => { o.Port = NetHost.DefaultPort; o.Note = "Spring 1899"; o.Listed = true; }); var two = Host(o => { o.Port = NetHost.DefaultPort; o.Name = "Bitter Creek"; o.Password = "x"; o.Listed = true; }); Host(o => { o.Port = NetHost.DefaultPort; o.Name = "Hidden"; o.Listed = false; });
         Say(Until(4, () => b.Games.Count == 2), $"two games are listed and a hidden one is not: {string.Join("; ", b.Games.Select(g => $"{g.Name}, {g.Note}, {g.Players} of {g.MaxPlayers}, version {g.Version}, {(g.NeedsPassword ? "password" : "open")}, {g.Ms} ms, {g.At}"))}"); if (b.Games.Count != 2) return; Say(b.Games[0].NeedsPassword && !b.Games[1].NeedsPassword && !b.Games[1].NeedsCode && b.Games[1].Note == "Spring 1899" && Until(4, () => b.Games.Count == 2 && b.Games.All(g => g.Ms < 60)), "with password, note and round trip");
         var guest = new Side(NetGuest.Join(b.Games[1], new() { Name = "Cole", Version = "0.1.0", Bind = Me })); Say(Until(3, () => guest.In) && Until(3, () => b.Games.FirstOrDefault(g => g.Name == "Sweetwater")?.Players == 2), "one is joined from the list, which then counts two players"); one.Host.Note = "Summer 1899"; Say(Until(3, () => b.Games.Any(g => g.Note == "Summer 1899")), "the note can change"); var plain = Join("127.0.0.1", "Ada"); Say(Until(3, () => plain.In), "the address alone finds the port by itself");
         var t0 = Now; two.P.Vanish(); one.Host.Stop(); Say(Until(6, () => b.Games.Count == 0), $"both are off the list {Now - t0:0.0} s after they went");
@@ -213,7 +216,8 @@ static class NetTest
     /// <summary>A router for the test: tells where it is, describes itself and opens ports, or finds some way not to.</summary>
     sealed class FakeRouter : IDisposable
     {
-        public string Mode, Ip = "203.0.113.77"; public readonly List<string> Asked = []; public readonly Dictionary<int, (int Port, string To, int Lease)> Open = []; readonly UdpClient _ssdp = new(new IPEndPoint(Me, 0)), _pmp = new(new IPEndPoint(Me, 0)); readonly TcpListener _http = new(Me, 0); int _said;
+        public string Mode, Ip = "203.0.113.77"; public readonly List<string> Asked = []; public readonly Dictionary<int, (int Port, string To, int Lease)> Open = []; /// <summary>UDP, TCP or both, as they are open now.</summary>
+        public readonly HashSet<string> Kinds = []; readonly UdpClient _ssdp = new(new IPEndPoint(Me, 0)), _pmp = new(new IPEndPoint(Me, 0)); readonly TcpListener _http = new(Me, 0); int _said;
         public FakeRouter(string mode) { Mode = mode; _http.Start(); _ = Find(); _ = Serve(); _ = Pmp(); }
         public RouterOptions Ask(bool pmp = false) => new() { Me = Me, Wait = 0.45, LeaseSeconds = 2, Ssdp = pmp ? null : (IPEndPoint)_ssdp.Client.LocalEndPoint, Pmp = pmp ? (IPEndPoint)_pmp.Client.LocalEndPoint : null };
         async Task Find()
@@ -242,7 +246,7 @@ static class NetTest
                     else
                     {
                         var what = Regex.Match(head, "#(\\w+)\"").Groups[1].Value; var ext = int.TryParse(Arg("NewExternalPort"), out var p) ? p : 0; text = what switch { "GetExternalIPAddress" => Yes($"<NewExternalIPAddress>{Ip}</NewExternalIPAddress>"), "AddPortMapping" when Mode == "refuse" => Wrong(606), "AddPortMapping" when Mode == "forever" && Arg("NewLeaseDuration") != "0" => Wrong(725), "AddPortMapping" when Mode == "taken" && _said++ == 0 => Wrong(718), "AddPortMapping" or "DeletePortMapping" => Yes(), _ => Wrong(401) };
-                        lock (Asked) { Asked.Add(what); if (code[0] == '2' && what == "AddPortMapping") Open[ext] = (int.Parse(Arg("NewInternalPort")), Arg("NewInternalClient"), int.Parse(Arg("NewLeaseDuration"))); else if (what == "DeletePortMapping") Open.Remove(ext); }
+                        lock (Asked) { Asked.Add(what); if (code[0] == '2' && what == "AddPortMapping") Open[ext] = (int.Parse(Arg("NewInternalPort")), Arg("NewInternalClient"), int.Parse(Arg("NewLeaseDuration"))); else if (what == "DeletePortMapping") Open.Remove(ext); if (code[0] == '2' && what == "AddPortMapping") Kinds.Add(Arg("NewProtocol")); else if (what == "DeletePortMapping") Kinds.Remove(Arg("NewProtocol")); }
                     }
                     var d = Encoding.UTF8.GetBytes(text); await s.WriteAsync(Encoding.ASCII.GetBytes($"HTTP/1.1 {code}\r\nContent-Type: text/xml\r\nContent-Length: {d.Length}\r\nConnection: close\r\n\r\n")); await s.WriteAsync(d);
                 }
@@ -256,7 +260,7 @@ static class NetTest
                 while (true)
                 {
                     var r = await _pmp.ReceiveAsync(); var q = r.Buffer; byte[] a; if (q[1] == 0) { a = new byte[12]; a[1] = 128; IPAddress.Parse(Ip).GetAddressBytes().CopyTo(a, 8); }
-                    else { a = new byte[16]; a[1] = 129; var into = BinaryPrimitives.ReadUInt16BigEndian(q.AsSpan(4)); var life = BinaryPrimitives.ReadInt32BigEndian(q.AsSpan(8)); if (Mode == "refuse") a[3] = 2; else lock (Asked) { Asked.Add("pmp"); if (life == 0) Open.Clear(); else Open[50123] = (into, "", life); } q.AsSpan(4, 2).CopyTo(a.AsSpan(8)); BinaryPrimitives.WriteUInt16BigEndian(a.AsSpan(10), 50123); q.AsSpan(8, 4).CopyTo(a.AsSpan(12)); }
+                    else { a = new byte[16]; a[1] = (byte)(128 + q[1]); var into = BinaryPrimitives.ReadUInt16BigEndian(q.AsSpan(4)); var life = BinaryPrimitives.ReadInt32BigEndian(q.AsSpan(8)); if (Mode == "refuse") a[3] = 2; else lock (Asked) { Asked.Add("pmp"); var of = q[1] == 2 ? "TCP" : "UDP"; if (life == 0) { Open.Clear(); Kinds.Remove(of); } else { Open[50123] = (into, "", life); Kinds.Add(of); } } q.AsSpan(4, 2).CopyTo(a.AsSpan(8)); BinaryPrimitives.WriteUInt16BigEndian(a.AsSpan(10), 50123); q.AsSpan(8, 4).CopyTo(a.AsSpan(12)); }
                     await _pmp.SendAsync(a, r.RemoteEndPoint);
                 }
             }
@@ -281,6 +285,66 @@ static class NetTest
         using (var r = new FakeRouter("refuse")) { var h = Host(); var no = Ask(r, h); r.Mode = "good"; h.All.Clear(); var yes = Ask(r, h); Say(no.Door == Way.Refused && yes.Door == Way.Open && r.Mapped == 1, "after a no it can be asked again, once UPnP is switched on"); h.Host.CloseToInternet(); Ask(r, h); Until(8, () => h.Host.Internet.Door == Way.Open); Rest(0.5); Say(h.Host.Internet.Door == Way.Open && r.Mapped == 1, $"switched off and straight on again it is really open: {h.Host.Internet.Door}, {r.Mapped} in the router"); h.Dispose(); Say(r.Mapped == 0, "and that one is given back too"); }
         using (var r = new FakeRouter("taken")) { var h = Host(); var d = Ask(r, h); Say(d.Door == Way.Open && d.Public.Port != h.Host.Port && JoinCode.Read(h.Host.Code, out _).At.Any(e => e.Equals(d.Public)), $"a port that is taken in the router: another one, {d.Public}, and the code knows it"); h.Dispose(); Say(r.Mapped == 0, "given back as well"); }
         using (var r = new FakeRouter("good")) { var h = Host(); var d = Ask(r, h, true); Say(d.Door == Way.Open && d.Public.ToString() == "203.0.113.77:50123", $"NAT-PMP: {d.Public}, {d.Detail}"); h.Dispose(); Say(Until(1, () => r.Mapped == 0), "NAT-PMP: given back"); } using (var r = new FakeRouter("refuse")) { var h = Host(); Say(Ask(r, h, true).Door == Way.Refused, "NAT-PMP: refused"); }
+    }
+
+    // ------------------------------------------------------------------ TCP, tunnels and ports
+
+    /// <summary>What playit.gg does, on this computer: it listens at an address of its own and passes everything on to the host, by UDP and TCP alike, so that every guest seems to sit at the host's computer.</summary>
+    sealed class Tunnel : IDisposable
+    {
+        readonly int _to; readonly UdpClient _udp; readonly TcpListener _tcp; readonly Dictionary<IPEndPoint, UdpClient> _back = []; readonly List<Socket> _lines = []; public int Lines, Port; public bool Dead; public double Slow;
+        public Tunnel(int to, bool udp = true, bool tcp = true)
+        {
+            _to = to; for (var i = 0; ; i++) try { _tcp = new(Me, 0); _tcp.Start(); Port = ((IPEndPoint)_tcp.LocalEndpoint).Port; if (udp) _udp = new(new IPEndPoint(Me, Port)); break; } catch (SocketException) when (i < 20) { _tcp.Stop(); } if (udp) _ = Udp(); if (tcp) _ = Tcp(); else _tcp.Stop();
+        }
+        async Task Udp() { try { while (true) { var r = await _udp.ReceiveAsync(); UdpClient b; lock (_back) if (!_back.TryGetValue(r.RemoteEndPoint, out b)) { _back[r.RemoteEndPoint] = b = new(new IPEndPoint(Me, 0)); _ = Home(b, r.RemoteEndPoint); } await b.SendAsync(r.Buffer, new IPEndPoint(Me, _to)); } } catch (Exception e) when (e is SocketException or ObjectDisposedException) { } }
+        async Task Home(UdpClient b, IPEndPoint to) { try { while (true) { var r = await b.ReceiveAsync(); await _udp.SendAsync(r.Buffer, to); } } catch (Exception e) when (e is SocketException or ObjectDisposedException) { } }
+        async Task Tcp() { try { while (true) { var a = await _tcp.AcceptSocketAsync(); if (Dead) { a.Dispose(); continue; } var b = Pipe.New(); try { await b.ConnectAsync(Me, _to); } catch (SocketException) { a.Dispose(); b.Dispose(); continue; } a.NoDelay = true; lock (_lines) { _lines.Add(a); _lines.Add(b); Lines++; } _ = Pass(a, b); _ = Pass(b, a); } } catch (Exception e) when (e is SocketException or ObjectDisposedException) { } }
+        async Task Pass(Socket a, Socket b) { var d = new byte[7001]; try { while (true) { var n = await a.ReceiveAsync(d); if (n == 0) break; if (Slow > 0) await Task.Delay((int)Slow); for (var at = 0; at < n;) at += await b.SendAsync(d.AsMemory(at, n - at)); } } catch (Exception e) when (e is SocketException or ObjectDisposedException) { } a.Dispose(); b.Dispose(); }
+        /// <summary>Breaks every TCP line, as a tunnel does when it starts anew.</summary>
+        public void Cut() { lock (_lines) { foreach (var s in _lines) s.Dispose(); _lines.Clear(); } }
+        public void Dispose() { Cut(); _udp?.Dispose(); _tcp.Stop(); lock (_back) foreach (var b in _back.Values) b.Dispose(); }
+    }
+    static Why Knock(string where, out Side g, Action<GuestOptions> more = null) { var x = g = Join(where, "Cole", more); Until(12, () => x.Guest.State != GuestState.Knocking); return x.In ? Why.None : x.Guest.Why; }
+
+    static void Tcp()
+    {
+        var h = Host(o => o.By = Carry.Tcp); bool Open(Action a) { try { a(); return true; } catch (SocketException) { return false; } } Say(Open(() => new UdpClient(new IPEndPoint(Me, h.Host.Port)).Dispose()), "a host by TCP alone listens at no UDP port"); var t0 = Now; Say(Knock(h.Host.Code, out var g) == Why.None && g.Guest.ByTcp && Until(2, () => h.Host.Guests.Count == 1) && h.Host.Guests[0].ByTcp, $"a guest who knows nothing about it gets in by TCP, in {Now - t0:0.0} s"); t0 = Now; Say(Knock(h.Host.Code, out var g2, o => o.By = Carry.Tcp) == Why.None, $"one who is told to use TCP in {Now - t0:0.00} s"); Say(Knock(h.Host.Code, out _, o => { o.By = Carry.Udp; o.Patience = 2; }) == Why.NoAnswer, "and one who only speaks UDP hears nothing"); Clear();
+        h = Host(o => o.By = Carry.Udp); Say(!Open(() => { using var c = Pipe.New(); c.Connect(Me, h.Host.Port); }), "a host by UDP alone answers nobody by TCP"); Say(Knock(h.Host.Code, out g) == Why.None && !g.Guest.ByTcp, "guests come by UDP"); Say(Knock(h.Host.Code, out _, o => { o.By = Carry.Tcp; o.Patience = 2; }) == Why.NoAnswer, "and one who only speaks TCP finds nobody"); Clear();
+        h = Host(o => o.By = Carry.Both); Say(Knock(h.Host.Code, out g) == Why.None && !g.Guest.ByTcp && Knock(h.Host.Code, out g2, o => o.By = Carry.Tcp) == Why.None && g2.Guest.ByTcp, "with both, UDP comes first and TCP works as well"); using (var t = new Tunnel(h.Host.Port, udp: false)) { t0 = Now; Say(Knock($"127.0.0.1:{t.Port}", out var g3) == Why.None && g3.Guest.ByTcp, $"where UDP is not let through, TCP is found in {Now - t0:0.0} s"); } Clear();
+
+        // a line that breaks in the middle
+        h = Host(o => o.By = Carry.Tcp); using var w = new Tunnel(h.Host.Port, udp: false); g = Join($"127.0.0.1:{w.Port}"); Until(5, () => g.In && h.Count(NetKind.Joined) == 1); var world = new byte[3_000_000]; new Random(3).NextBytes(world); h.Host.SendBig(g.Guest.Id, 0, world);
+        for (var n = 0; n < 300; n++) { h.Host.SendAll(0, Note(n, 900)); g.Guest.Send(0, Note(n, 200)); g.Guest.SendNewest(0, Note(n, 40)); Rest(0.01); if (n is 60 or 150 or 220) w.Cut(); } Until(8, () => g.Count(NetKind.Message) == 300 && h.Count(NetKind.Message) == 300 && g.Count(NetKind.Big) == 1);
+        Say(InOrder(g.Got(NetKind.Message, 0), 300) && InOrder(h.Got(NetKind.Message, 0, g.Guest.Id), 300) && w.Lines >= 4, $"the line is cut three times and dialled anew: 300 messages each way, none missing, none twice, {w.Lines} lines in all"); Say(g.Got(NetKind.Big, 0).FirstOrDefault().Data is { } d && d.AsSpan().SequenceEqual(world) && h.Count(NetKind.Joined) == 1 && h.Count(NetKind.Left) == 0, "the world that was on its way came whole, and the game noticed nothing"); w.Dead = true; w.Cut(); t0 = Now; Say(Until(14, () => g.Left?.Why == Why.Lost) && Until(3, () => h.Left?.Why == Why.Lost), $"when it stays cut, both sides know after {Now - t0:0.0} s"); Clear();
+
+        // strangers
+        h = Host(o => o.By = Carry.Both); g = Join(h, "Ada", o => o.By = Carry.Tcp); Until(4, () => h.Count(NetKind.Joined) == 1); var luck = new Random(5); var mute = new List<Socket>(); var mem = GC.GetTotalMemory(true); for (var i = 0; i < 300; i++) { var s = Pipe.New(); try { s.Connect(Me, h.Host.Port); mute.Add(s); } catch (SocketException) { s.Dispose(); } } Say(Knock($"127.0.0.1:{h.Host.Port}", out var late, o => o.By = Carry.Tcp) == Why.None, $"with {mute.Count} silent lines open a friend still gets in"); foreach (var s in mute) s.Dispose();
+        for (var i = 0; i < 400; i++) { using var s = Pipe.New(); try { s.Connect(Me, h.Host.Port); for (var k = luck.Next(1, 6); k > 0; k--) { var b = new byte[luck.Next(1, 5000)]; luck.NextBytes(b); if (i % 2 == 0) for (var at = 0; at + 60 < b.Length; at += 42) { b[at] = 40; b[at + 1] = 0; "HWDY"u8.CopyTo(b.AsSpan(at + 2)); b[at + 6] = 1; b[at + 7] = (byte)luck.Next(9); } s.Send(b); } } catch (SocketException) { } if (i % 20 == 0) Until(0.002, () => false); }
+        using (var s = Pipe.New()) { s.Connect(Me, h.Host.Port); s.SendTimeout = 200; var b = new byte[42 * 1500]; for (var at = 0; at < b.Length; at += 42) { b[at] = 40; "HWDY"u8.CopyTo(b.AsSpan(at + 2)); b[at + 6] = 1; b[at + 7] = 1; } var n = 0; t0 = Now; try { while (Now - t0 < 1.5) n += s.Send(b); } catch (SocketException) { } Rest(0.1); Console.WriteLine($"      a flood of small packets: {n / 1.5e6:0} MB a second taken"); }
+        Say(h.P.Faults == 0 && !h.P.Over, $"400 lines of garbage and a flood, and the host stands{(h.P.Fault != null ? ": " + h.P.Fault : "")}"); g.Guest.Send(0, Note(1, 50)); Say(Until(3, () => h.Count(NetKind.Message) == 1) && h.Host.Guests.Count == 2 && g.In, "those who were in noticed nothing"); Say(Until(12, () => h.Host.PipeCount == 2), $"and the lines of strangers are gone: {h.Host.PipeCount} left"); h.All.Clear(); Say(GC.GetTotalMemory(true) - mem < 12 << 20, $"memory is {(GC.GetTotalMemory(true) - mem) / 1024} KB off from before");
+        h.Host.Stop(); Say(Until(2, () => g.Left?.Why == Why.HostClosed), "a goodbye arrives by TCP as well"); var port = h.Host.Port; Clear(); h = Host(o => { o.By = Carry.Both; o.Port = port; o.Exact = true; }); Say(h.Host.Port == port, "and the same port can be opened again at once");
+    }
+
+    static void Tunnels()
+    {
+        foreach (var by in new[] { Carry.Udp, Carry.Tcp })
+        {
+            var mine = RandomNumberGenerator.GetBytes(16); var h = Host(o => { o.By = by; o.OpenHere = false; o.Owner = mine; }); using var t = new Tunnel(h.Host.Port, by == Carry.Udp, by == Carry.Tcp); var at = $"127.0.0.1:{t.Port}"; Console.WriteLine($"      by {by}");
+            Say(Knock(at, out _) == Why.NeedsCode, "a stranger who comes through the tunnel is asked for the code, though they seem to sit at this computer"); Say(Knock(at, out _, o => o.Key = RandomNumberGenerator.GetBytes(16)) == Why.NeedsCode, "with a key of their own as well"); Say(Knock($"127.0.0.1:{h.Host.Port}", out var own, o => o.Key = mine) == Why.None, "the owner walks in"); own.Guest.Leave(); Until(2, () => h.Host.Guests.Count == 0);
+            var bare = h.Host.Code; Say(h.Host.UseAddress($"  {(by == Carry.Tcp ? "tcp" : "udp")}://localhost:{t.Port}/ ") == null && Until(5, () => h.Host.Outside != null) && h.Host.Code != bare && JoinCode.Read(h.Host.Code, out _).At.Any(e => e.Port == t.Port), $"the address of the tunnel is looked up and goes into the code: {h.Host.Code}"); Say(h.Count(NetKind.Internet) == 1, $"the host is told: {h.All.LastOrDefault(e => e.Kind == NetKind.Internet).Text}");
+            var c = JoinCode.Read(h.Host.Code, out _); var far = JoinCode.Make([.. c.At.Where(e => e.Port == t.Port)], c.Secret); var g = Enumerable.Range(0, 7).Select(i => Join(far, $"Guest {i}", o => o.Key = RandomNumberGenerator.GetBytes(16))).ToArray(); Say(Until(10, () => g.All(x => x.In)) && h.Host.Guests.Count == 7, $"seven friends come through it at once with the code: {string.Join(", ", g.Select(x => x.In ? "in" : x.Guest.Why.ToString()))}"); for (var n = 0; n < 50; n++) { h.Host.SendAll(0, Note(n, 1000)); foreach (var x in g) x.Guest.Send(0, Note(n, 100)); Rest(0.005); } Say(Until(5, () => g.All(x => InOrder(x.Got(NetKind.Message, 0), 50) && InOrder(h.Got(NetKind.Message, 0, x.Guest.Id), 50))), "and everything reaches everybody"); Clear();
+        }
+        var q = Host(o => { o.OpenHere = false; o.Password = "silver"; }); using (var t = new Tunnel(q.Host.Port)) Say(Knock($"localhost:{t.Port}", out _) == Why.NeedsPassword && Knock($"localhost:{t.Port}", out _, o => o.Password = "silver") == Why.None, "with a password the bare address of the tunnel will do as well"); Clear();
+        q = Host(); Say(Knock($"127.0.0.1:{q.Host.Port}", out var a) == Why.None, "where it is allowed, people on this computer walk in"); a.Guest.Leave(); q.Host.UseAddress("203.0.113.5:4000"); Say(q.Host.Code.Length > 12 && Knock($"127.0.0.1:{q.Host.Port}", out _) == Why.NeedsCode, "but never once there is a tunnel"); q.Host.UseAddress(null); Say(q.Host.Outside == null && Knock($"127.0.0.1:{q.Host.Port}", out _) == Why.None, "and again when it is taken out");
+        var said = new[] { "name.at.ply.gg", "name.at.ply.gg:0", "a b:77", "name.at.ply.gg:abc", "2001:db8::1", "http://" }.Select(s => q.Host.UseAddress(s)).ToList(); Say(said.TrueForAll(s => s is { Length: > 10 }) && q.Host.Trouble == said[^1], $"nonsense gets plain words: {string.Join(" / ", said)}"); Say(q.Host.UseAddress("nowhere.invalid:4000") == null && Until(8, () => q.Host.Trouble != null), $"a name that does not exist: {q.Host.Trouble}"); Say(JoinCode.Read(q.Host.Code, out _) != null, "and there is a code all the same");
+    }
+
+    static void Ports()
+    {
+        foreach (var by in new[] { Carry.Udp, Carry.Tcp, Carry.Both }) { var h = Host(o => { o.By = by; o.Port = 45210; o.Exact = true; }); var no = ""; try { Host(o => { o.By = by; o.Port = 45210; o.Exact = true; }); } catch (SocketException e) { no = e.SocketErrorCode.ToString(); } Say(h.Host.Port == 45210 && no != "", $"by {by}: a port that was asked for is taken or refused, never swapped for another ({no})"); Clear(); }
+        using var b = new LanBrowser(true); var far = Host(o => { o.Port = 45310; o.Exact = true; o.Listed = true; }); Say(Until(4, () => b.Games.Count == 1) && b.Games[0].At.Port == 45310, $"a game at a port of its own is still in the list: {(b.Games.Count > 0 ? b.Games[0].At : "no")}"); if (b.Games.Count == 1) { var g = new Side(NetGuest.Join(b.Games[0], new() { Name = "Cole", Version = "0.1.0", Bind = Me })); Say(Until(3, () => g.In), "and can be joined from there"); } var usual = Host(o => { o.Port = NetHost.DefaultPort; o.Exact = true; o.Listed = true; o.Name = "Bitter Creek"; }); Say(Until(4, () => b.Games.Count == 2), "beside one at the usual port"); Clear();
+        foreach (var pmp in new[] { false, true }) foreach (var by in new[] { Carry.Udp, Carry.Tcp, Carry.Both }) using (var r = new FakeRouter("good")) { var h = Host(o => o.By = by); h.Host.OpenToInternet(r.Ask(pmp)); Until(8, () => h.Count(NetKind.Internet) > 0); string want = by switch { Carry.Udp => "UDP", Carry.Tcp => "TCP", _ => "TCP UDP" }, got; lock (r.Asked) got = string.Join(" ", r.Kinds.Order()); h.Dispose(); Until(1, () => r.Kinds.Count == 0); Say(got == want && h.Host.Internet.Door == Way.Open && r.Kinds.Count == 0, $"{(pmp ? "NAT-PMP" : "UPnP")}, by {by}: the router opens {got}, and takes it back ({h.Host.Internet.Door} {h.Host.Internet.Detail})"); }
     }
 
     static void Gone()

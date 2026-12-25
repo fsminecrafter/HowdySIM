@@ -19,6 +19,8 @@ static class Places
     public static bool In(uint ip, uint net, int bits) => (ip ^ net) >> 32 - bits == 0;
     /// <summary>Addresses that nobody can reach from the internet: private ones, and those that a provider shares out among many homes.</summary>
     public static bool Private(uint ip) => In(ip, 0x0A000000, 8) || In(ip, 0xAC100000, 12) || In(ip, 0xC0A80000, 16) || In(ip, 0x64400000, 10) || In(ip, 0xA9FE0000, 16) || In(ip, 0x7F000000, 8) || In(ip, 0, 8) || In(ip, 0xC0000000, 24);
+    /// <summary>This computer itself, or whatever a program on it passes on.</summary>
+    public static bool Here(uint ip) => In(ip, 0x7F000000, 8) || Homes().Exists(h => h.Ip == ip);
     /// <summary>Hamachi and Radmin borrow these from the real internet, but whoever comes from there is in the same private network.</summary>
     static bool Borrowed(uint ip) => In(ip, 0x19000000, 8) || In(ip, 0x1A000000, 8);
 

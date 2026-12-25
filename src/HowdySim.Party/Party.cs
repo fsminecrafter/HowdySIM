@@ -1,5 +1,6 @@
 using System.Buffers.Binary;
 using System.Net;
+using System.Net.Sockets;
 using HowdySim.Net;
 using HowdySim.Sim;
 
@@ -11,7 +12,9 @@ public sealed class PartyOptions
     /// <summary>What the list of games on the local network says. Empty takes the name of whoever plays here.</summary>
     public string Name = "", Password; /// <summary>Last time's secret, see <see cref="Party.Secret"/>, so that the code friends have written down still works. 0 makes a new one.</summary>
     public ulong Secret; /// <summary>Besides the host. Seven makes eight players, and more are refused.</summary>
-    public int MostGuests = 7, Port = NetHost.DefaultPort; public IPAddress Bind = IPAddress.Any; public bool Listed = true, Neighbours = true;
+    public int MostGuests = 7, Port = NetHost.DefaultPort; public IPAddress Bind = IPAddress.Any; public bool Listed = true, Neighbours = true; /// <summary>By UDP, by TCP or both, and whether only this port will do, because a tunnel or a router has been told about it.</summary>
+    public Carry By = Carry.Udp; public bool Exact; /// <summary>Where friends come in from outside through a tunnel or a port forwarded by hand, a name or a number with its port. It goes into the code.</summary>
+    public string Address;
     /// <summary>Nobody plays at this computer: a server. The first seat belongs to whoever has this key and stands empty until they come.</summary>
     public bool Empty; public byte[] Owner;
     /// <summary>Seconds a body waits for a player whose line has broken, and how many more when they were in a fight or the law was after them.</summary>
@@ -49,10 +52,12 @@ public sealed class Party : IDisposable
     public Action<string> Trace;
     Party(World w, PartyOptions o)
     {
-        W = w; _o = o; World.Rehearse(); if (o.Empty) w.Vacate(o.Owner is { Length: > 0 } k ? Talks.Mark(k) : "nobody yet"); _net = NetHost.Start(new HostOptions { Name = o.Name is { Length: > 0 } n ? n : o.Empty ? "A HowdySim server" : $"{w.Player.Name}'s world", Note = Dated(), Version = Talks.Version, Password = o.Password, Secret = o.Secret, MaxGuests = Math.Clamp(o.MostGuests, 1, 8), Port = o.Port, Bind = o.Bind, Listed = o.Listed, Neighbours = o.Neighbours, Line = o.Line }); Count();
+        W = w; _o = o; World.Rehearse(); if (o.Empty) w.Vacate(o.Owner is { Length: > 0 } k ? Talks.Mark(k) : "nobody yet"); _net = NetHost.Start(new HostOptions { Name = o.Name is { Length: > 0 } n ? n : o.Empty ? "A HowdySim server" : $"{w.Player.Name}'s world", Note = Dated(), Version = Talks.Version, Password = o.Password, Secret = o.Secret, MaxGuests = Math.Clamp(o.MostGuests, 1, 8), Port = o.Port, Bind = o.Bind, Listed = o.Listed, Neighbours = o.Neighbours, Line = o.Line, By = o.By, Exact = o.Exact || o.Address is { Length: > 0 }, Owner = o.Empty ? o.Owner : null }); if (o.Address is { Length: > 0 }) _net.UseAddress(o.Address); Count();
     }
-    /// <summary>Opens a world to friends. Can only fail when this computer has no free port at all, with a SocketException.</summary>
+    /// <summary>Opens a world to friends. Fails with a SocketException when the port that has to be had is taken, or when there is none free at all.</summary>
     public static Party Open(World w, PartyOptions o = null) => new(w, o ?? new());
+    /// <summary>What to tell the player when Open failed.</summary>
+    public static string Words(SocketException e, PartyOptions o) => (o.Exact || o.Address is { Length: > 0 }) && e.SocketErrorCode is SocketError.AddressAlreadyInUse or SocketError.AccessDenied ? $"Port {o.Port} is taken by another program on this computer. Perhaps the game or its server is open twice. Close that one, or choose another port." : "This computer will not let anybody knock: " + e.Message;
     /// <summary>Works out ahead of time what opening and joining need, a second's work. Can be called at any time, and more than once.</summary>
     public static Task Prepare() => World.Rehearse();
     string Dated() => $"{Cal.Date(W.Day)}, {(W.NearestTown(W.Player.X, W.Player.Y, out _) ?? W.Towns[0]).Name}";
@@ -90,7 +95,9 @@ public sealed class Party : IDisposable
     void Send(byte[] b) { foreach (var g in _guests) if (g.Here) _net.Send(g.Id, Talks.Word, b); }
 
     /// <summary>Asks the router to let friends in from the internet. Only ever call it when the player has clicked for it.</summary>
-    public void OpenToInternet() => _net.OpenToInternet(); public void CloseToInternet() => _net.CloseToInternet(); public void UsePublicAddress(IPEndPoint e) => _net.UsePublicAddress(e);
+    public void OpenToInternet() => _net.OpenToInternet(); public void CloseToInternet() => _net.CloseToInternet(); public Carry By => _o.By;
+    /// <summary>Puts the address of a tunnel into the code, or takes it out again. Returns what is wrong with it, or null. Whether the name was found comes by <see cref="Door"/>.</summary>
+    public string UseAddress(string typed) => _net.UseAddress(typed); public string Trouble => _net.Trouble; public IPEndPoint Outside => _net.Outside;
 
     /// <summary>Sends a player away. They do not get in again while this game is open.</summary>
     public void Kick(int body, string why = "") { if (_guests.Find(g => g.Body == body && g.Seat != null) is not { } g) return; _banned.Add(g.Key); Out(g, why); }

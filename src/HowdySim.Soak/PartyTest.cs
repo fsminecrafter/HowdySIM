@@ -21,9 +21,10 @@ static class PartyTest
         if (file == null) { file = Path.Combine(Home, "ten.howdy"); if (!File.Exists(file)) { var n = World.Create(1899, "Cole", "Harlan", false); while (n.Hour < 10) { n.Tick(); n.Fx.Clear(); } World.WriteSave(file, n.Pack()); } } return World.Unpack(File.ReadAllBytes(file));
     }
 
+    static Carry _by;
     public static int Run(string[] a)
     {
-        string Of(string k, string or) => a.FirstOrDefault(s => s.StartsWith(k + "="))?[(k.Length + 1)..] ?? or; _ms = double.Parse(Of("ms", "120")); _loss = double.Parse(Of("loss", "2")) / 100; var what = a.FirstOrDefault(s => !s.Contains('=') && !File.Exists(s)) ?? "all"; var file = a.FirstOrDefault(File.Exists);
+        string Of(string k, string or) => a.FirstOrDefault(s => s.StartsWith(k + "="))?[(k.Length + 1)..] ?? or; _ms = double.Parse(Of("ms", "120")); _loss = double.Parse(Of("loss", "2")) / 100; _by = Enum.Parse<Carry>(Of("by", "udp"), true); var what = a.FirstOrDefault(s => !s.Contains('=') && !File.Exists(s)) ?? "all"; var file = a.FirstOrDefault(File.Exists);
         if (what == "guest") return Alone(Of("at", ""), byte.Parse(Of("key", "1")), int.Parse(Of("seed", "1")), double.Parse(Of("minutes", "1"), System.Globalization.CultureInfo.InvariantCulture), Of("name", "Mae")); timeBeginPeriod(1); Party.Prepare().Wait(); if (what is "line" or "all") Line(file); if (what is "rude" or "all") Rude(file); if (what is "walk" or "all") Walk(file, Of("how", "")); if (what is "cut" or "all") Cut(file); if (what is "bye" or "all") Bye(file); if (what == "long") Long(file, double.Parse(Of("minutes", "10"), System.Globalization.CultureInfo.InvariantCulture), int.Parse(Of("guests", "3")));
         Console.WriteLine(_bad == 0 ? "party: all ok" : $"party: {_bad} BAD"); return _bad == 0 ? 0 : 1;
     }
@@ -45,7 +46,7 @@ static class PartyTest
     sealed class Stage : IDisposable
     {
         public readonly World W; public readonly Party P; public readonly List<Beside> All = new(); public readonly List<string> Notes = new(), Talk = new(), Log = new(); public double Ticks, Told, Slowest, TellSlowest; public int N; public Action Each; double _acc; public bool Fast;
-        public Stage(World w, PartyOptions o = null) { W = w; o ??= new(); o.Bind = IPAddress.Loopback; o.Port = 0; o.Listed = false; o.Neighbours = false; o.Line ??= Poor(5); o.Log = Log.Add; P = Party.Open(w, o); P.Notice += Notes.Add; P.Said += (a, b) => Talk.Add($"{a}: {b}"); }
+        public Stage(World w, PartyOptions o = null) { W = w; o ??= new(); o.Bind = IPAddress.Loopback; o.Port = 0; o.Listed = false; o.Neighbours = false; o.By = _by; o.Line ??= Poor(5); o.Log = Log.Add; P = Party.Open(w, o); P.Notice += Notes.Add; P.Said += (a, b) => Talk.Add($"{a}: {b}"); }
         public Beside Join(string first, byte key, int seed = 0, string name = "friend") { var line = Poor(seed + 100 + key); var b = new Beside(Visit.Join(P.Code, new() { First = first, Last = "Tully", Lady = true, Name = name, Key = [.. Enumerable.Repeat(key, 16)], Bind = IPAddress.Loopback, Line = line, Log = s => Log.Add($"[{first ?? "?"}] {s}") })); b.Line = line; b.Log = Log; b.V.Said += (x, y) => b.Heard.Add($"{x}: {y}"); b.V.Notice += b.Heard.Add; All.Add(b); return b; }
         /// <summary>Runs host and guests side by side for so many seconds, or until something is so.</summary>
         public bool Run(double seconds, Func<bool> until = null)

@@ -1,6 +1,6 @@
 # HowdySim.Net: how to use it
 
-One UDP socket for each side, own threads inside, no packages, knows nothing about the game. `using HowdySim.Net;`
+One UDP socket for each side, TCP connections if the host wants them, own threads inside, no packages, knows nothing about the game. `using HowdySim.Net;`
 
 **Three rules.** Call `Poll` every frame until it says false. Sending never waits. `Dispose` at the end (it takes up to 0.6 s to say goodbye, and up to 2.5 s more if a port in the router has to be given back).
 `Poll` belongs to one thread. Sending may be done from any. Player's mistakes never throw; a channel number that does not exist does.
@@ -57,6 +57,22 @@ foreach (var g in list.Games) Row(g.Name, g.Note, g.Players, g.MaxPlayers, g.Ver
 NetGuest.Join(list.Games[i], options);
 ```
 
+## UDP, TCP and tunnels
+
+```csharp
+var host = NetHost.Start(new() { ..., By = Carry.Udp /* Tcp, Both */, Port = 41899, Exact = true });   // Exact: this port or a SocketException
+host.UseAddress("name.at.ply.gg:12345");  // looked up in the background and again every ten minutes; NetKind.Internet says how it went, host.Trouble and host.Outside too
+```
+
+- **TCP carries the very same sealed packets**, each with two bytes of length in front (`Pipe.cs`). `Link` does not know the difference, so order, resending and encryption work as they do by UDP. If the connection breaks, the guest dials again every 0.4 s and the link goes on where it was; it is lost only after `Timeout`.
+- By TCP alone there is no UDP socket at all, and the game is in no `LanBrowser` list.
+- **Guests need not know.** `GuestOptions.By` is `Both`: UDP first, TCP as well when nobody has answered after 0.7 s. The join code is the same for both.
+- A host at a port outside 41899 to 41906 also listens at one of those, only to tell `LanBrowser` where the game is.
+- At most 128 TCP connections, 16 from one address. Whoever shows no good key within 8 s is cut off, and the oldest of them goes first when it is full.
+- The router is asked for the protocols that are in use.
+- **Whoever comes through a tunnel seems to sit at the host's computer.** So nobody from there walks in without the code, except the player whose key is `HostOptions.Owner`. Once `UseAddress` is set, neighbours need the code too. `HostOptions.OpenHere` lifts the first rule, for tests.
+- Tests: `soak net tcp`, `net tunnel`, `net port`, and `by=tcp` or `by=both` after any other. The tunnel in them is a stand-in on this computer. The real playit.gg has not been tried.
+
 ## Three ways to send
 
 | | Channels | Size | What it promises |
@@ -72,7 +88,7 @@ For the design's table: differences `Send` 0, answers `Send` 1, chat `Send` 2, c
 
 - The **join code** always lets in (15 characters for a local network, 22 with an internet address, 27 with Tailscale as well).
 - With a **password** everybody else needs that.
-- Without one, players **on the same local network walk in**; from anywhere else the code is needed. `HostOptions.Neighbours = false` asks neighbours for the code too.
+- Without one, players **on the same local network walk in**; from anywhere else, and from the same computer, the code is needed. `HostOptions.Neighbours = false` asks neighbours for the code too.
 - `Version` must be exactly the same on both sides, so put the build into it.
 - `GuestInfo.Key` tells the session who came back. Never show it or send it to other guests.
 

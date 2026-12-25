@@ -24,7 +24,7 @@ sealed class Link
 
     public Link(NetPeer peer, bool host, uint conn, int guest, Ep at, AesGcm tx, AesGcm rx, NetLimits take, double now)
     {
-        _peer = peer; _host = host; Conn = conn; Guest = guest; At = at; _to = at.Wire; _tx = tx; _rx = rx; _take = take; _born = _heard = _lastSent = _rateAt = _tokensAt = _minAt = now; _messages = new(take.MessagesPerSecond, take.MessagesPerSecond * 5.0); _bytes = new(take.BytesPerSecond, take.BytesPerSecond * 16.0);
+        _peer = peer; _host = host; Conn = conn; Guest = guest; At = at; _to = at.Tcp ? null : at.Wire; _tx = tx; _rx = rx; _take = take; _born = _heard = _lastSent = _rateAt = _tokensAt = _minAt = now; _messages = new(take.MessagesPerSecond, take.MessagesPerSecond * 5.0); _bytes = new(take.BytesPerSecond, take.BytesPerSecond * 16.0);
     }
     public void Free() { _tx.Dispose(); _rx.Dispose(); }
 
@@ -50,8 +50,8 @@ sealed class Link
         if (Dead || p.Length < Head + 16) return; long pn = BinaryPrimitives.ReadUInt32LittleEndian(p[5..]) | (long)BinaryPrimitives.ReadUInt16LittleEndian(p[9..]) << 32; if (!_seen.Fresh(pn)) return;
         Span<byte> nonce = stackalloc byte[12]; nonce.Clear(); BinaryPrimitives.WriteInt64LittleEndian(nonce, pn); var n = p.Length - Head - 16; var plain = _peer.Bare.AsSpan(0, n);
         try { _rx.Decrypt(nonce, p.Slice(Head, n), p[(Head + n)..], plain, p[..Head]); } catch (CryptographicException) { return; }
-        if (pn > _seen.Max) { _seenAt = now; if (from != At && _host) { At = from; _to = from.Wire; } } // a router may give a guest a new port in the middle of a game
-        _seen.Add(pn); Volatile.Write(ref _heard, now); _gotPackets++; _bytesIn += p.Length; if (!Sure) { Sure = true; if (_host) _peer.Came(this); }
+        if (pn > _seen.Max) { _seenAt = now; if (from != At && _host) { At = from; _to = from.Tcp ? null : from.Wire; } } // a router may give a guest a new port in the middle of a game, and so does a TCP line that was dialled anew
+        _seen.Add(pn); Volatile.Write(ref _heard, now); _peer.Vouch(now); _gotPackets++; _bytesIn += p.Length; if (!Sure) { Sure = true; if (_host) _peer.Came(this); }
         if (!Open) return; if (!Read(plain, now)) Close(Why.Broken, "", now);
     }
 
@@ -220,7 +220,7 @@ sealed class Link
     int Seal(int n)
     {
         var p = _peer.Sealed.AsSpan(0, Head + n + 16); p[0] = Keys.Data; BinaryPrimitives.WriteUInt32LittleEndian(p[1..], Conn); BinaryPrimitives.WriteUInt32LittleEndian(p[5..], (uint)_pn); BinaryPrimitives.WriteUInt16LittleEndian(p[9..], (ushort)(_pn >> 32));
-        Span<byte> nonce = stackalloc byte[12]; nonce.Clear(); BinaryPrimitives.WriteInt64LittleEndian(nonce, _pn++); _tx.Encrypt(nonce, _peer.Bare.AsSpan(0, n), p.Slice(Head, n), p[(Head + n)..], p[..Head]); _peer.Raw(p, _to); _bytesOut += p.Length; return p.Length;
+        Span<byte> nonce = stackalloc byte[12]; nonce.Clear(); BinaryPrimitives.WriteInt64LittleEndian(nonce, _pn++); _tx.Encrypt(nonce, _peer.Bare.AsSpan(0, n), p.Slice(Head, n), p[(Head + n)..], p[..Head]); _peer.Raw(p, At, _to); _bytesOut += p.Length; return p.Length;
     }
 
     internal string Inside => $"window {_window / Mtu} packets, {(_slow ? "still finding out" : "steady")}, under way {_flying / Mtu}, shortest {Math.Min(_min, _minWas) * 1000:0} ms, now {_srtt * 1000:0} ± {_var * 1000:0} ms, sent {_pn}";
