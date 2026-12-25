@@ -58,4 +58,4 @@ readonly record struct Verdict(uint Ack, bool Fresh, bool Placed, float X, float
 }
 
 /// <summary>So many a second in the long run, and this many at once.</summary>
-sealed class Measure(double each, double most) { double _have = most, _at = Talks.Now; public bool Take(double n = 1) { var now = Talks.Now; _have = Math.Min(most, _have + (now - _at) * each); _at = now; if (_have < n) return false; _have -= n; return true; } }
+sealed class Measure(double each, double most) { readonly double _most = most; double _have = most, _at = Talks.Now; public bool Take(double n = 1) { var now = Talks.Now; _have = Math.Min(_most, _have + (now - _at) * each); _at = now; if (_have < n) return false; _have -= n; return true; } }

@@ -99,7 +99,7 @@ public sealed partial class World
     int Hits(Vehicle v, float x, float y, float dir)
     {
         var car = v.Kind == VehicleKind.Automobile; float front = car ? 1.25f : 3.5f, rear = car ? -1.2f : -1.7f, wide = car ? 0.62f : 0.72f, c = MathF.Cos(dir), s = MathF.Sin(dir); var n = 0;
-        for (var i = 0; i <= 4; i++) { var a = Mx.Lerp(rear, front, i / 4f); foreach (var b in stackalloc float[] { -wide, wide }) { float px = x + c * a - s * b, py = y + s * a + c * b; if (px < 3 || py < 3 || px > S - 4 || py > S - 4 || (Block[Idx(px, py)] & (byte)(Blk.Wall | Blk.Water | Blk.Fence | Blk.Thing)) != 0) n++; } }
+        for (var i = 0; i <= 4; i++) { var a = Mx.Lerp(rear, front, i / 4f); for (var side = -1; side <= 1; side += 2) { var b = side * wide; float px = x + c * a - s * b, py = y + s * a + c * b; if (px < 3 || py < 3 || px > S - 4 || py > S - 4 || (Block[Idx(px, py)] & (byte)(Blk.Wall | Blk.Water | Blk.Fence | Blk.Thing)) != 0) n++; } }
         return n;
     }
 

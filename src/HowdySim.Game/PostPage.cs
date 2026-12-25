@@ -64,7 +64,7 @@ public sealed partial class App
     {
         s /= 302; float w = 302 * s, h = 158 * s; d.AddRectFilled(Ink.F(x, y), Ink.F(x + w, y + h), Ink.C(hot ? 0xFBF3DCu : 0xF3E8CCu, 0.9f)); d.AddRect(Ink.F(x, y), Ink.F(x + w, y + h), Ink.C(Ink.Black, hot ? 0.9f : 0.45f), 0, default, 1.4f * s); d.AddCircleFilled(Ink.F(x + w / 2 + (i * 37 % 60 - 30) * s, y + 8 * s), 3.4f * s, Ink.C(Ink.Black, 0.75f), 10);
         var at = y + 16 * s; d.AddText(Ink.Bold, 13 * s, Ink.F(x + 14 * s, at), Ink.C(n.Kind is Want.Missing or Want.Wages or Want.Escort ? Ink.Red : Ink.Faded), KindOf(n.Kind)); at += 18 * s; foreach (var l in Ink.Lines(n.Title, Ink.Bold, 18, w - 28 * s).Take(2)) { d.AddText(Ink.Bold, 18 * s, Ink.F(x + 14 * s, at), Ink.C(Ink.Black), l); at += 21 * s; } at += 2 * s; foreach (var l in Ink.Lines(n.Text, Ink.Body, 15.5f, w - 28 * s).Take(3)) { d.AddText(Ink.Body, 15.5f * s, Ink.F(x + 14 * s, at), Ink.C(Ink.Black, 0.85f), l); at += 18 * s; }
-        var pay = Goods.Money(n.Pay) + (n.Kind == Want.Hand ? " a day" : ""); d.AddText(Ink.Head, 22 * s, Ink.F(x + 14 * s, y + h - 32 * s), Ink.C(Ink.Black), pay); if (n.Taken) d.AddText(Ink.Italic, 16 * s, Ink.F(x + w - 74 * s, y + h - 28 * s), Ink.C(Ink.Red), "yours");
+        var pay = Goods.Money(n.Pay) + (n.Kind == Want.Hand ? " a day" : ""); d.AddText(Ink.Head, 22 * s, Ink.F(x + 14 * s, y + h - 32 * s), Ink.C(Ink.Black), pay); if (n.Taken) d.AddText(Ink.Italic, 16 * s, Ink.F(x + w - 74 * s, y + h - 28 * s), Ink.C(Ink.Red), "yours"u8);
     }
     void TakeSlip(Posting n)
     {

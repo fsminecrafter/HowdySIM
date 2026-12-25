@@ -29,7 +29,7 @@ public sealed partial class App
     void SeekSlip(ImDrawListPtr d, float2 p)
     {
         if (!_findsOpen || _sought.Length == 0) return; var s = Ink.S; float w = 480 * s, row = 45 * s, x = p.X + 8 * s, y = p.Y + 8 * s; var n = Math.Max(1, _finds.Count); var h = (_finds.Count == 0 ? 42 * s : n * row) + 12 * s; _findBox = new(x, y, x + w, y + h); d.AddRectFilled(Ink.F(x + 4 * s, y + 6 * s), Ink.F(x + w + 4 * s, y + h + 6 * s), Ink.C(0x0A0604, 0.35f), 4 * s); d.AddRectFilled(Ink.F(x, y), Ink.F(x + w, y + h), Ink.C(Ink.Sheet), 4 * s); d.AddRect(Ink.F(x, y), Ink.F(x + w, y + h), Ink.C(Ink.Black, 0.8f), 4 * s, default, 1.4f * s);
-        if (_finds.Count == 0) { d.AddText(Ink.Italic, 18 * s, Ink.F(x + 14 * s, y + 14 * s), Ink.C(Ink.Faded), "Nobody has heard of anything like that."); return; } var m = ImGui.GetIO().MousePos;
+        if (_finds.Count == 0) { d.AddText(Ink.Italic, 18 * s, Ink.F(x + 14 * s, y + 14 * s), Ink.C(Ink.Faded), "Nobody has heard of anything like that."u8); return; } var m = ImGui.GetIO().MousePos;
         for (var i = 0; i < _finds.Count; i++)
         {
             var f = _finds[i]; var ry = y + 6 * s + i * row; var on = OnSlip && m.Y >= ry && m.Y < ry + row; if (on) _findAt = i; if (i == _findAt) d.AddRectFilled(Ink.F(x + 4 * s, ry), Ink.F(x + w - 4 * s, ry + row), Ink.C(0x8A6A3A, 0.22f), 3 * s); var far = Vector2.Distance(f.At, W.Player.Pos) / 1609.344f; var dist = far < 0.095f ? "close by" : far < 10 ? $"{far:0.0} miles" : $"{far:0} miles"; var dw = Ink.Size(Ink.Italic, 15, dist).X; var left = x + 14 * s;

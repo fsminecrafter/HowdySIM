@@ -47,7 +47,7 @@ public unsafe class Gpu : IDisposable
     public Queue Queue;
     public int QueueFamily;
     public VmaAllocator Vma;
-    public string AdapterName;
+    public string AdapterName, Driver = "";
     /// <summary>Whether the card reads pictures in its own small format.</summary>
     public bool Packs;
     /// <summary>Whether the card can follow rays, and if not, why.</summary>
@@ -73,7 +73,8 @@ public unsafe class Gpu : IDisposable
         public VkSemaphore Acquired;
         public GpuBuffer Ring;
         public int RingHead, RingMost, RingQuiet;
-        public List<Action> Garbage = new();
+        /// <summary>The number this picture was handed over under.</summary>
+        public long Sent;
     }
 
     public Frame[] Frames = new Frame[FramesInFlight];
@@ -124,7 +125,7 @@ public unsafe class Gpu : IDisposable
                 if (score > bestScore)
                 {
                     bestScore = score; Physical = cand; QueueFamily = i;
-                    AdapterName = DeviceNameOf(p);
+                    AdapterName = DeviceNameOf(p); var d = (uint)p.DriverVersion; Driver = p.VendorID == 0x10DE ? $"{d >> 22}.{d >> 14 & 255:00}" : $"{d >> 22}.{d >> 12 & 1023}.{d & 4095}";
                 }
                 break;
             }
@@ -181,7 +182,7 @@ public unsafe class Gpu : IDisposable
 
     static string DeviceNameOf(VkPhysicalDeviceProperties p)
     {
-        var bytes = new ReadOnlySpan<byte>(&p.DeviceName, 256);
+        var bytes = new ReadOnlySpan<byte>(p.DeviceName, 256);
         var end = bytes.IndexOf((byte)0);
         return System.Text.Encoding.UTF8.GetString(bytes[..(end < 0 ? 256 : end)]);
     }
@@ -254,8 +255,8 @@ public unsafe class Gpu : IDisposable
         imageIndex = -1; cmd = default;
         var f = Current;
         Device.WaitForFence(f.Fence, -1);
-        // freeing one thing may queue another, which then waits for the next time round
-        var old = f.Garbage.ToArray(); f.Garbage.Clear(); foreach (var g in old) g();
+        // pictures are finished in the order they were handed over, so with this one every earlier one is done as well
+        while (_garbage.TryPeek(out var g) && g.after <= f.Sent) { _garbage.Dequeue(); g.free(); }
 
         if (_swapDirty) { Device.WaitIdle(); try { CreateSwapchain(); } catch (Exception e) when (Stale(e) || e.ToString().Contains("INITIALIZATION_FAILED") || e.ToString().Contains("IN_USE")) { _swapDirty = true; } if (_swapDirty) return false; }
         try
@@ -292,7 +293,7 @@ public unsafe class Gpu : IDisposable
         while (_marked < Marks) Stamp(cmd); cmd.End();
 
         var signal = _renderFinished[imageIndex];
-        Queue.Submit([f.Acquired], [VkPipelineStageFlags.TransferBit | VkPipelineStageFlags.ColorAttachmentOutputBit], [cmd], [signal], f.Fence);
+        f.Sent = ++_sent; Queue.Submit([f.Acquired], [VkPipelineStageFlags.TransferBit | VkPipelineStageFlags.ColorAttachmentOutputBit], [cmd], [signal], f.Fence);
         try
         {
             fixed (VkSwapchainKHR* sc = &_swapchain)
@@ -358,16 +359,20 @@ public unsafe class Gpu : IDisposable
         cmd.PipelineBarrier(VkPipelineStageFlags.TransferBit, VkPipelineStageFlags.VertexInputBit, VkDependencyFlags.None, [new VkMemoryBarrier { SrcAccessMask = VkAccessFlags.TransferWriteBit, DstAccessMask = VkAccessFlags.VertexAttributeReadBit | VkAccessFlags.IndexReadBit }], [], []);
     }
 
+    /// <summary>
+    /// What is to be freed, and the picture that has to be finished before that. It goes by the pictures themselves and not by how often one was begun: when the window
+    /// changes to or from full screen, a picture may be begun several times without any being handed over, while the card is still at work on the one before.
+    /// </summary>
+    readonly Queue<(long after, Action free)> _garbage = new(); long _sent;
+
     /// <summary>Frees the buffer once no frame in flight can still be using it.</summary>
     public void Destroy(GpuBuffer b)
     {
-        if (b is null) return;
-        // The current frame's list runs after this frame's fence signals, which is when the last use is over.
-        Frames[FrameIndex].Garbage.Add(() => Frames[FrameIndex].Garbage.Add(() => DestroyNow(b)));
+        if (b is not null) Later(() => DestroyNow(b));
     }
 
     /// <summary>Does something once the card is done with everything it has been given so far.</summary>
-    public void Later(Action a) => Frames[FrameIndex].Garbage.Add(() => Frames[FrameIndex].Garbage.Add(a));
+    public void Later(Action a) => _garbage.Enqueue((_sent + 1 + FramesInFlight, a));
     public void DestroyNow(GpuBuffer b) { b.Gone = true; Tally.Count(b.What, -b.Size); Vma.DestroyBuffer(b.Handle, b.Alloc); }
 
     public string KindOf(int i) { var m = Physical.GetMemoryProperties(); return $"{m.MemoryTypes[i].PropertyFlags}"; }

@@ -23,7 +23,7 @@ static class TableTest
 
     static void Night()
     {
-        var w = _w; Till(14); var hands = new Dictionary<int, int>(); var places = new HashSet<int>(); var who = new HashSet<int>(); long most = 0; double odd = 0; var antes = new SortedSet<long>(); var watch = new System.Diagnostics.Stopwatch(); var strays = 0; var purse = w.People.ToDictionary(x => x.Id, x => x.Money);
+        var w = _w; Till(14); var hands = new Dictionary<int, int>(); var places = new HashSet<int>(); var who = new HashSet<int>(); long most = 0; var antes = new SortedSet<long>(); var watch = new System.Diagnostics.Stopwatch(); var strays = 0; var purse = w.People.ToDictionary(x => x.Id, x => x.Money);
         Go(() => (int)(w.Time / 60) % 24 == 3, 14 * 60, () => { foreach (var g in w.Games) { hands[g.Id] = g.Hands; if (g.Hands > 0) places.Add(g.B); antes.Add(g.Ante); foreach (var (id, up) in g.Up) { who.Add(id); most = Math.Max(most, Math.Abs(up)); } if (g.Deal != null) foreach (var c in g.Deal.Chairs) if (w.P(c.Who) is { } q && !c.Out && (q.In != g.B || Vector2.Distance(q.Pos, new(g.X, g.Y)) > 1.6f)) strays++; } });
         Console.WriteLine($"  one night: {hands.Count} games in {places.Count} of {w.Buildings.Count(b => b.Kind == BKind.Saloon && b.Done)} saloons, {hands.Values.Sum()} hands, {who.Count} players, antes {string.Join(" ", antes)} cents; the biggest win or loss {Goods.Money(most)}"); Is(hands.Values.Sum() > 10, "people play among themselves"); Is(strays == 0, $"and only those who sit at the table ({strays} strays)"); Is(w.Games.Count == 0 || w.Games.TrueForAll(g => g.Hands >= 0), "");
     }

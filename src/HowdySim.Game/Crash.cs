@@ -36,7 +36,8 @@ static class Crash
         if (Interlocked.Exchange(ref _once, 1) != 0) return; var f = Note("the game stopped", e); string saved = null, no = null; try { saved = Rescue?.Invoke($"rescued {DateTime.Now:yyyy-MM-dd HH-mm-ss}"); } catch (Exception x) { no = x.Message; }
         try { if (f != null) File.AppendAllText(f, saved != null ? $"\nThe world was saved as \"{saved}\".\n" : no != null ? $"\nThe world could not be saved: {no}\n" : "\nThere was no world to save.\n"); } catch (IOException) { }
         Console.Error.WriteLine($"The game stopped: {e}\nReport: {f}\nSaved as: {saved ?? no ?? "nothing"}"); if (Silent || !OperatingSystem.IsWindows()) return;
-        MessageBoxW(0, $"HowdySim ran into a problem and had to stop.\n\n{e?.GetType().Name}: {e?.Message}\n\n{(saved != null ? $"Your world was saved as \"{saved}\". Your other saves were not touched." : "Your world could not be saved this time. Your last autosave was not touched.")}\n\nA report was written to:\n{f}", "HowdySim", 0x10);
+        var card = e?.ToString().Contains("DEVICE_LOST") == true; // the driver has started over, and everything the game had on the card is gone
+        MessageBoxW(0, $"{(card ? "The graphics card stopped answering, so HowdySim had to stop. You can start the game again right away." : $"HowdySim ran into a problem and had to stop.\n\n{e?.GetType().Name}: {e?.Message}")}\n\n{(saved != null ? $"Your world was saved as \"{saved}\". Your other saves were not touched." : no != null ? "Your world could not be saved this time. Your last autosave was not touched." : "There was no world to save yet. Your saves were not touched.")}\n\nA report was written to:\n{f}", "HowdySim", 0x10);
     }
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int MessageBoxW(nint window, string text, string title, uint kind);
 }

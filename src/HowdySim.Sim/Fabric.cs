@@ -96,7 +96,7 @@ public sealed partial class Fabric
     /// <summary>The cell here, or the closest real one beside an opening, which is what a window frame is nailed to.</summary>
     byte Near(byte[] arr, int l, int c, int k)
     {
-        var x = arr[At(l, c, k)]; if (x != None) return x; for (var d = 1; d < 8; d++) { foreach (var q in stackalloc int[] { -d, d }) { x = arr[At(l, (c + q + Ring) % Ring, k)]; if (x != None) return x; if (k + q >= 0 && k + q < Rows) { x = arr[At(l, c, k + q)]; if (x != None) return x; } } } return 1;
+        var x = arr[At(l, c, k)]; if (x != None) return x; for (var d = 1; d < 8; d++) { for (var q = -d; q <= d; q += 2 * d) { x = arr[At(l, (c + q + Ring) % Ring, k)]; if (x != None) return x; if (k + q >= 0 && k + q < Rows) { x = arr[At(l, c, k + q)]; if (x != None) return x; } } } return 1;
     }
     /// <summary>Is everything between these two corners still whole? A quick answer for parts far from any damage.</summary>
     public bool Sound(Vector3 a, Vector3 b)
@@ -166,7 +166,7 @@ public sealed partial class Fabric
             if (Mass) for (var k = 0; k < Rows; k++)
             {
                 for (var c = 0; c < Ring; c++) { var i = At(l, c, k); var ok = false; if (Skin[i] is not (0 or None)) { if (k == 0) ok = Base(c); else { var reach = Logs ? 3 : 1; for (var q = -reach; q <= reach && !ok; q++) ok = _hold[At(l, (c + q + Ring) % Ring, k - 1)]; } } _hold[i] = ok; }
-                for (var c = 0; c < Ring; c++) { var i = At(l, c, k); if (Skin[i] != None) continue; for (var q = 1; q < 12 && !_hold[i]; q++) { foreach (var e in stackalloc int[] { -q, q }) { var n = At(l, (c + e + Ring) % Ring, k); if (Skin[n] is not (0 or None) && _hold[n]) _hold[i] = true; } } } // a lintel rests on what stands beside the opening
+                for (var c = 0; c < Ring; c++) { var i = At(l, c, k); if (Skin[i] != None) continue; for (var q = 1; q < 12 && !_hold[i]; q++) { for (var e = -q; e <= q; e += 2 * q) { var n = At(l, (c + e + Ring) % Ring, k); if (Skin[n] is not (0 or None) && _hold[n]) _hold[i] = true; } } } // a lintel rests on what stands beside the opening
             }
             for (var c = 0; c < Ring; c++) { var full = Base(c); var open = false; for (var k = 0; k < Rows && full; k++) { var i = At(l, c, k); var x = Mass ? Skin[i] : Frame[i]; if (x == None) open = true; else if (x == 0 || Mass && !_hold[i]) full = false; } _carry[off + c] = full && !open; }
             for (var c = 0; c < Ring; c++) { int a = 99, b = 99; for (var q = 0; q < 12; q++) { if (a == 99 && _carry[off + (c - q + Ring) % Ring]) a = q; if (b == 99 && _carry[off + (c + q) % Ring]) b = q; } _plate[off + c] = a + b <= 11 || Math.Min(a, b) <= 3; }

@@ -10,5 +10,7 @@
     <TreatWarningsAsErrors>false</TreatWarningsAsErrors>
     <NoWarn>$(NoWarn);CS0649;CS0169;CS0414;CA1416;NU1701</NoWarn>
     <Version>0.1.0</Version>
+    <!-- without this every commit would count as a change and have everything built again -->
+    <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
   </PropertyGroup>
 </Project>

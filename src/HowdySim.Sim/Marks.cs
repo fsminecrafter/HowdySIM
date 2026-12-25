@@ -27,7 +27,7 @@ public sealed partial class World
             bool Solid(float x, float y) => InMap((int)x, (int)y) && (Block[Idx(x, y)] & (byte)Blk.Wall) != 0;
             if (to == q && Solid(q.X, q.Y))
             {
-                float fx = q.X - MathF.Floor(q.X), fy = q.Y - MathF.Floor(q.Y), best = 9; foreach (var (d, s) in stackalloc (float, Vector2)[] { (fx, new(-1, 0)), (1 - fx, new(1, 0)), (fy, new(0, -1)), (1 - fy, new(0, 1)) }) if (d < best && !Solid(q.X + s.X, q.Y + s.Y)) { best = d; to = q + s * (d + 0.01f); }
+                float fx = q.X - MathF.Floor(q.X), fy = q.Y - MathF.Floor(q.Y), best = 9; void Out(float d, Vector2 s) { if (d < best && !Solid(q.X + s.X, q.Y + s.Y)) { best = d; to = q + s * (d + 0.01f); } } Out(fx, new(-1, 0)); Out(1 - fx, new(1, 0)); Out(fy, new(0, -1)); Out(1 - fy, new(0, 1));
             }
             if (to == q) return; bool Free(Vector2 v) => InMap((int)v.X, (int)v.Y) && (Block[Idx(v.X, v.Y)] & (byte)(Blk.Wall | Blk.Thing | Blk.Fence)) == 0; var at = p.Pos + (to - q); if (!Free(at)) { at = p.Pos - new Vector2(MathF.Cos(dir), MathF.Sin(dir)) * ((to - q).Length() + 0.05f); if (!Free(at)) return; } var off = at - p.Pos; var l = off.Length(); if (l > most) at = p.Pos + off * (most / l); p.X = at.X; p.Y = at.Y; if ((most -= l) <= 0) return;
         }

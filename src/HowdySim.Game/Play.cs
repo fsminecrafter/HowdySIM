@@ -60,7 +60,7 @@ public sealed partial class App
     /// <summary>What a report says about the game, and how the world is saved when it goes down. Names no accounts and no keys.</summary>
     void Heed()
     {
-        Crash.State = () => $"Stage {At}, page {Page}, {Win?.FramebufferSize}, detail {Set?.Detail}, scale {Set?.Scale}{(W == null ? ", no world" : $"\nWorld of {World.S} m, seed {W.Seed}, day {W.Day} {Cal.Clock(W.Time)}, {W.Sky.Describe()}, {W.People.Count} people, {W.Buildings.Count} buildings, last chore '{W.LastChore}'\nPlayer at {W.Player.X:0.0},{W.Player.Y:0.0}, in {W.Player.In}, level {W.Player.Level}, riding {W.Player.Riding}, driving {W.Player.Driving}, {W.Player.Pose}")}";
+        Crash.State = () => $"Stage {At}, page {Page}, {Win?.FramebufferSize}, detail {Set?.Detail}, scale {Set?.Scale}\n{(Dev == null ? "No card yet" : $"{Dev.AdapterName}, driver {Dev.Driver}, queue {Dev.Priority}, picture {Dev.FrameNumber}, {_clock.Elapsed.TotalSeconds:0.0} s after the start")}, full screen {Set?.Full}, shadows {Set?.Shadows}, reflections {Set?.Mirrors}, raytracing {Set?.Rays}{(W == null ? ", no world" : $"\nWorld of {World.S} m, seed {W.Seed}, day {W.Day} {Cal.Clock(W.Time)}, {W.Sky.Describe()}, {W.People.Count} people, {W.Buildings.Count} buildings, last chore '{W.LastChore}'\nPlayer at {W.Player.X:0.0},{W.Player.Y:0.0}, in {W.Player.In}, level {W.Player.Level}, riding {W.Player.Riding}, driving {W.Player.Driving}, {W.Player.Pose}")}";
         Crash.Rescue = name => { if (W == null || _visit != null || At != Stage.Play || !W.Player.Alive) return null; _gated?.CloseGate(); var d = W.Pack(); World.WriteSave(Path.Combine(Settings.Dir, "saves", name + ".howdy"), d); return name; };
     }
     void Dress((byte[] paper, Stamp.Plate logo)? woven = null)

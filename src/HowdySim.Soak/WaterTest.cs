@@ -55,7 +55,7 @@ static class WaterTest
 
     static void Folk(int days)
     {
-        var w = _w; var end = w.Time + days * 1440; var anglers = new HashSet<int>(); var supper = new HashSet<int>(); var lodge = new HashSet<int>(); var most = 0; var far = 0; long starve = 0; var stuck = 0; var sold = 0;
+        var w = _w; var end = w.Time + days * 1440; var anglers = new HashSet<int>(); var supper = new HashSet<int>(); var lodge = new HashSet<int>(); var most = 0; var far = 0; var stuck = 0; var sold = 0;
         Go(() => w.Time >= end, days * 1440 + 10, () => { if ((int)(w.Time * 10) % 50 != 0) return; var now = 0; foreach (var p in w.People) { if (!p.Alive || p.IsPlayer || p.Plan.Count == 0) continue; if (p.Pose == Pose.Fish) { now++; anglers.Add(p.Id); if (p.Doing == "fishing for supper") supper.Add(p.Id); if (p.Doing == "fishing for the lodge") lodge.Add(p.Id); if (w.Waterside(p.Pos, 4.5f) == null) far++; if (p.Plan[0].T > 400) stuck++; } if (p.Plan[0].K == Step.Vend) sold++; } most = Math.Max(most, now); });
         var fish = w.Buildings.Sum(b => b.Stock[(int)G.Fish]) + w.People.Sum(p => p.Alive ? p.Inv[(int)G.Fish] : 0); Console.WriteLine($"  {days} days, {w.People.Count(p => p.Alive)} people: {anglers.Count} fished ({supper.Count} for their supper, {lodge.Count} for a lodge), {most} at once; {w.Waters.Count} stretches, {w.Waters.Count(q => q.Fish < q.Room * 0.3f)} nearly empty; {fish} fish in larders and pockets, {w.Buildings.Where(b => b.Kind == BKind.Store).Sum(b => b.Stock[(int)G.Fish])} in the stores; sold over the counter {sold}; hungry {w.People.Count(p => p.Alive && p.Food < 0.1f)}"); Is(anglers.Count > 3, "people go fishing"); Is(far == 0, $"beside the water and nowhere else ({far})"); Is(stuck == 0, "and go home again");
     }
